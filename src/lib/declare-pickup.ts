@@ -42,12 +42,18 @@ interface RosterRow { id: string; bib?: string | number | null; gender?: string 
 export type Side = 'F' | 'M' | 'X';
 export type PickupOutcome = 'picked_up' | 'waiting' | 'already' | 'unknown';
 
-/** How a pickup item is counted: so many per team (each side of the field), per runner, or per school. */
-export type ItemPer = 'team' | 'runner' | 'school';
-/** One of the meet's pickup items, set on the packet table's page. */
-export interface PickupItem { id: string; name: string; count: number; per: ItemPer }
+/**
+ * How a pickup item is counted: so many per team (each side of the field),
+ * per runner, or per school; or as listed, a number for each school and side
+ * as the meet's gift list gives it (none for a school not listed).
+ */
+export type ItemPer = 'team' | 'runner' | 'school' | 'listed';
 /** A side of the field, or 'S' for an item counted for the whole school. */
 export type ItemSide = Side | 'S';
+/** An as-listed item's numbers: desk team id -> how many for each side. */
+export type ItemCounts = Record<string, Partial<Record<ItemSide, number>>>;
+/** One of the meet's pickup items, set on the desk and sent with the portal. */
+export interface PickupItem { id: string; name: string; count: number; per: ItemPer; counts?: ItemCounts }
 
 /** One item for one side of a school (or the school): how many are due, and each hand-over so far. */
 export interface ItemLine {
@@ -187,10 +193,27 @@ export function packetsOf(access: Pick<Access, 'rosterJson'>): Array<{ side: Sid
   return sides.map((side) => ({ side, athletes: count.get(side) ?? 0, bibs: bibRuns(by.get(side) ?? []) }));
 }
 
-const PERS = new Set<ItemPer>(['team', 'runner', 'school']);
+const PERS = new Set<ItemPer>(['team', 'runner', 'school', 'listed']);
 const MAX_ITEMS = 12;
+const ITEM_SIDES: ItemSide[] = ['F', 'M', 'X', 'S'];
 
-/** The items as sent from the page, cleaned: at most 12, each named, counted 1-500, with an id of its own. */
+/** Listed numbers as sent, cleaned the desk's way: team ids, sides F/M/X/S, whole numbers 1-500. */
+export function cleanCounts(raw: unknown): ItemCounts {
+  const out: ItemCounts = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [teamId, v] of Object.entries(raw as Record<string, unknown>).slice(0, 2000)) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(teamId) || !v || typeof v !== 'object') continue;
+    const sides: Partial<Record<ItemSide, number>> = {};
+    for (const side of ITEM_SIDES) {
+      const n = Math.round(Number((v as Record<string, unknown>)[side]) || 0);
+      if (n >= 1) sides[side] = Math.min(500, n);
+    }
+    if (Object.keys(sides).length) out[teamId] = sides;
+  }
+  return out;
+}
+
+/** The items as sent from the page, cleaned: at most 12, each named, counted 1-500, with an id of its own; listed numbers on a listed item. */
 export function cleanItems(raw: unknown): PickupItem[] {
   if (!Array.isArray(raw)) return [];
   const ids = new Set<string>();
@@ -203,7 +226,7 @@ export function cleanItems(raw: unknown): PickupItem[] {
     let id = typeof o.id === 'string' && /^[a-z0-9]{1,16}$/.test(o.id) ? o.id : '';
     while (!id || ids.has(id)) id = Math.random().toString(36).slice(2, 10);
     ids.add(id);
-    return [{ id, name, count, per }];
+    return [per === 'listed' ? { id, name, count: 1, per, counts: cleanCounts(o.counts) } : { id, name, count, per }];
   });
 }
 
@@ -212,9 +235,17 @@ export function itemsOf(session: Pick<Session, 'pickupItemsJson'>): PickupItem[]
   try { return cleanItems(JSON.parse(session.pickupItemsJson ?? '[]')); } catch { return []; }
 }
 
-/** What a school is due of each item: per team for each of its packets, per runner on each side, or once for the school. */
-export function dueOf(items: PickupItem[], packets: Array<{ side: Side; athletes: number }>): Array<{ itemId: string; side: ItemSide; due: number }> {
+/**
+ * What a school is due of each item: per team for each of its packets, per
+ * runner on each side, once for the school, or its listed numbers (teamId is
+ * the desk's team id, as the listed numbers are keyed).
+ */
+export function dueOf(items: PickupItem[], packets: Array<{ side: Side; athletes: number }>, teamId: string): Array<{ itemId: string; side: ItemSide; due: number }> {
   return items.flatMap((it) => {
+    if (it.per === 'listed') {
+      const listed = it.counts?.[teamId] ?? {};
+      return ITEM_SIDES.filter((side) => (listed[side] ?? 0) > 0).map((side) => ({ itemId: it.id, side, due: listed[side]! }));
+    }
     if (it.per === 'school') return [{ itemId: it.id, side: 'S' as const, due: it.count }];
     return packets
       .map((p) => ({ itemId: it.id, side: p.side as ItemSide, due: it.per === 'runner' ? it.count * p.athletes : it.count }))
@@ -390,7 +421,7 @@ export async function recordItems(
   if (!access) return { status: 'unknown', message: 'That school is not in this meet.', ids: [] };
 
   const items = itemsOf(session);
-  const due = dueOf(items, packetsOf(access));
+  const due = dueOf(items, packetsOf(access), access.teamId);
   const given = await db.select({ itemId: declarationItemPickups.itemId, side: declarationItemPickups.side, count: declarationItemPickups.count })
     .from(declarationItemPickups).where(and(
       eq(declarationItemPickups.teamAccessId, access.id), isNull(declarationItemPickups.undoneAt),
@@ -564,7 +595,7 @@ export async function pickupView(session: Session): Promise<PickupView> {
       if (hit?.status === 'picked_up') pickedUp++;
       return { ...p, pickup: hit ? { id: hit.id, status: hit.status, by: hit.by, at: hit.at, signed: hit.signed } : null };
     });
-    const lines = dueOf(items, sides).map((d): ItemLine => {
+    const lines = dueOf(items, sides, t.teamId).map((d): ItemLine => {
       const handOvers = activeItems.filter((r) => r.teamAccessId === t.id && r.itemId === d.itemId && r.side === d.side).reverse()
         .map((r) => ({ id: r.id, count: r.count, by: r.pickedUpBy, at: (r.createdAt ?? new Date()).toISOString(), device: r.device }));
       return { ...d, given: handOvers.reduce((n, h) => n + h.count, 0), handOvers };
@@ -582,7 +613,8 @@ export async function pickupView(session: Session): Promise<PickupView> {
     packets,
     pickedUp,
     passes: { given: checkins.length, staff: [...staffOfTeam.values()].reduce((n, l) => n + l.length, 0) },
-    items: items.map((it) => {
+    items: items.map(({ counts: _listed, ...it }) => {
+      // Each school's listed numbers are already on its own lines; the table needn't carry them all twice.
       const per = schools.map((s) => s.items.filter((l) => l.itemId === it.id)).filter((l) => l.length);
       return {
         ...it,

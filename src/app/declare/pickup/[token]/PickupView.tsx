@@ -110,7 +110,9 @@ const remaining = (s: PickupSchool): Side[] => s.sides.filter((x) => !x.pickup).
 /** An item's lines a label ticks: its side's, the school's, or with 'A' every one. */
 const labelTicks = (l: ItemLine, labels: Array<Side | 'A'>) => labels.includes('A') || l.side === 'S' || labels.includes(l.side as Side);
 
-const PER_WORD: Record<ItemPer, string> = { team: 'per team', runner: 'per runner', school: 'per school' };
+const PER_WORD: Record<ItemPer, string> = { team: 'per team', runner: 'per runner', school: 'per school', listed: 'as listed' };
+/** "7 per runner", or "as listed" for an item each school has its own number of. */
+const perLabel = (i: PickupItem) => (i.per === 'listed' ? PER_WORD.listed : `${i.count} ${PER_WORD[i.per]}`);
 
 /**
  * Who took something for this school at an earlier station, newest first:
@@ -444,7 +446,7 @@ export default function PickupView({ token, initial, terms }: { token: string; i
             </p>
             {[
               { key: 'packets', label: 'Packets' },
-              ...view.items.map((i) => ({ key: itemKey(i.id), label: `${i.name} (${i.count} ${PER_WORD[i.per]})` })),
+              ...view.items.map((i) => ({ key: itemKey(i.id), label: `${i.name} (${perLabel(i)})` })),
               { key: 'passes', label: 'Coach passes' },
             ].map((o, _, all) => (
               <label key={o.key} className="flex items-center gap-2">
@@ -785,7 +787,7 @@ function PacketWindow({ school, initialSides, extraSides, labels, items, terms, 
 
           {items.filter((it) => lines.some((l) => l.itemId === it.id)).map((it) => (
             <section key={it.id} className={section}>
-              <h3 className={heading}>{it.name} <span className="font-normal normal-case tracking-normal text-gray-500">· {it.count} {PER_WORD[it.per]}</span></h3>
+              <h3 className={heading}>{it.name} <span className="font-normal normal-case tracking-normal text-gray-500">· {perLabel(it)}</span></h3>
               <div className="grid gap-2 sm:grid-cols-2">
                 {lines.filter((l) => l.itemId === it.id).map((l) => {
                   const k = lineKey(l);
