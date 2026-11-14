@@ -27,6 +27,26 @@ export interface DeadlineRace {
   deadlineMinutes?: number;
   /** The closing moment the desk worked out; null means it never closes. */
   closesAt?: string | null;
+  /** The desk's "every runner answered before a race can be finalized"; absent: finalize any time. */
+  answerAll?: boolean;
+}
+
+/**
+ * The runners a school has still to answer before it may finalize a race
+ * that asks for every answer: those it could put in the race, not
+ * alternates, with no answer. A runner swapped out for an alternate is an
+ * alternate now; one with nothing on file, or a swap taken back, has no
+ * answer. One rule for the form (to hold the button) and the server (to
+ * refuse it), as with the deadline.
+ */
+export function unansweredFor<A extends { id: string; eligibleRaceIds?: string[]; alternate?: boolean }>(
+  raceId: string,
+  roster: A[],
+  answers: Array<{ athleteId: string; status: string }>,
+): A[] {
+  const answered = new Set(answers.filter((d) => d.status === 'declared' || d.status === 'scratched').map((d) => d.athleteId));
+  const out = new Set(answers.filter((d) => d.status === 'swapped').map((d) => d.athleteId));
+  return roster.filter((a) => (a.eligibleRaceIds ?? []).includes(raceId) && !a.alternate && !out.has(a.id) && !answered.has(a.id));
 }
 
 export function closesAtOf(race: DeadlineRace): Date | null {

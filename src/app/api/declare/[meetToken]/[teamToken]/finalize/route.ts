@@ -4,9 +4,10 @@ import {
   meetDeclarationSessions,
   teamDeclarationAccess,
   declarationFinalizations,
+  declarationSubmissions,
 } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
-import { closesAtOf, schoolRaceIds, type DeadlineRace } from '@/lib/declare-deadline';
+import { closesAtOf, schoolRaceIds, unansweredFor, type DeadlineRace } from '@/lib/declare-deadline';
 
 /**
  * A school saying it is done with one race — or taking that back.
@@ -66,6 +67,21 @@ export async function POST(
         eq(declarationFinalizations.raceId, raceId),
       ));
       return NextResponse.json({ raceId, finalized: false });
+    }
+
+    // The meet can ask for every runner answered first: a stale form must not slip past it.
+    if (race.answerAll) {
+      const answers = await db.select({ athleteId: declarationSubmissions.athleteId, status: declarationSubmissions.status })
+        .from(declarationSubmissions).where(eq(declarationSubmissions.teamAccessId, access.id));
+      const roster = JSON.parse(access.rosterJson) as Array<{ id: string; firstName?: string; lastName?: string; eligibleRaceIds?: string[]; alternate?: boolean }>;
+      const left = unansweredFor(raceId, roster, answers);
+      if (left.length) {
+        const names = left.slice(0, 5).map((a) => `${a.firstName ?? ''} ${a.lastName ?? ''}`.trim()).join(', ');
+        return NextResponse.json({
+          error: `Answer every runner before finalizing: ${left.length} still to answer (${names}${left.length > 5 ? ', …' : ''}).`,
+          unanswered: left.map((a) => a.id),
+        }, { status: 409 });
+      }
     }
 
     await db.insert(declarationFinalizations).values({

@@ -74,6 +74,8 @@ interface Race {
   timeZone?: string;
   /** The most runners this school may declare into it; absent: no limit. */
   maxPerSchool?: number;
+  /** Every runner who could go in it answered before it can be finalized. */
+  answerAll?: boolean;
 }
 
 interface RosterAthlete {
@@ -700,6 +702,10 @@ export default function DeclarePage() {
             const isFinal = finalized.has(race.id);
             const deadline = deadlineOf(race);
             const past = deadline != null && deadline.getTime() <= now.getTime();
+            // The meet can ask for every runner who could go in it answered first (the server holds to it too).
+            const toAnswer = race.answerAll && !isFinal && !past
+              ? data.roster.filter((a) => a.eligibleRaceIds.includes(race.id) && !isAlternate(a) && (choices[a.id] ?? { kind: 'none' }).kind === 'none')
+              : [];
 
             return (
               <div
@@ -725,7 +731,7 @@ export default function DeclarePage() {
                     type="button"
                     // After the deadline only the meet office can reopen it:
                     // by then the start list has been printed.
-                    disabled={busy === `final:${race.id}` || past}
+                    disabled={busy === `final:${race.id}` || past || toAnswer.length > 0}
                     onClick={() => setFinal(race.id, !isFinal)}
                     className={`shrink-0 min-h-[40px] rounded-lg border px-3 py-2 text-xs
                       touch-manipulation transition-colors disabled:opacity-40 ${
@@ -737,6 +743,12 @@ export default function DeclarePage() {
                     {past ? 'Closed' : isFinal ? 'Reopen' : 'Finalize'}
                   </button>
                 </div>
+                {toAnswer.length > 0 && (
+                  <p className="mt-1.5 text-xs text-amber-300">
+                    Answer every runner to finalize: {toAnswer.length} still to answer
+                    {toAnswer.length <= 4 ? ` (${toAnswer.map((a) => `${a.firstName} ${a.lastName}`).join(', ')})` : ''}.
+                  </p>
+                )}
                 {(() => {
                   const waiting = enteredIn(race.id).length;
                   if (waiting === 0 || past || isFinal) return null;
