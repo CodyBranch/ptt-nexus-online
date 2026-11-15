@@ -388,6 +388,11 @@ td.pl{font:600 15px var(--mono);width:40px;text-align:right;color:var(--ink)}
 .pill.live{background:var(--down);border-color:transparent;color:#fff}
 .pill.final{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
 .pill.up{background:var(--surface-2)}
+/* The protest window: how long after a race went official a protest can
+   still be filed. Counting down while open, plain once it has closed. */
+.protest{font:600 12px var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--s2)}
+.protest.shut{font-weight:400;color:var(--muted)}
+.evrow .st .protest{display:block;margin-top:5px;font-size:11px;text-align:right}
 .evbar{height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden;margin-top:6px}
 .evbar i{display:block;height:100%;background:var(--down)}
 /* Following a vehicle rather than stepping between mats, so it may as well
@@ -427,6 +432,7 @@ td.pl{font:600 15px var(--mono);width:40px;text-align:right;color:var(--ink)}
 .rclock::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--brand-red);flex:none}
 .rclock:empty::before{display:none}
 @media (max-width:860px){.evrow{grid-template-columns:76px 1fr auto;gap:8px 12px}.evrow .who,.evrow .go{grid-column:2/4}
+  .evrow .st .protest{grid-column:2/4;text-align:left;margin-top:0}
   /* The race's progress on its own line under the name, rather than in the
      narrow column beside it, where it squeezed the name into three lines. */
   .evrow .st{display:contents}
@@ -1211,7 +1217,25 @@ function paintClock(el){
   const s=base+(Date.now()-at)/1000;
   el.textContent=s>=0?clock(s,0):"";
 }
-function tickClocks(){document.querySelectorAll(".rclock[data-elapsed]").forEach(paintClock);}
+/* The protest window counting down. Unlike the race clock this is an instant
+   (the web copy is written once and read for hours), so it is this device's
+   clock against the time the meet's computer stamped when the race went
+   official. On the schedule it goes once the window has closed; on the race
+   it says it has. */
+function protestLeftText(ms){const s=Math.max(0,Math.ceil(ms/1000)),hh=Math.floor(s/3600),mm=Math.floor(s%3600/60),ss=s%60;
+  return (hh?hh+":"+String(mm).padStart(2,"0"):String(mm))+":"+String(ss).padStart(2,"0");}
+function protestAt(ms){return new Date(ms).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});}
+function paintProtest(el){
+  const ends=Number(el.dataset.protest);if(!Number.isFinite(ends)){el.textContent="";return;}
+  const left=ends-Date.now(),full=el.dataset.full==="1";
+  if(left>0){el.classList.remove("shut");el.hidden=false;
+    el.textContent=full?"Protest window: "+protestLeftText(left)+" left · closes "+protestAt(ends):"Protests "+protestLeftText(left);
+    el.title="Protests can be filed until "+protestAt(ends);}
+  else if(full){el.classList.add("shut");el.hidden=false;el.textContent="Protest window closed at "+protestAt(ends);el.title="";}
+  else{el.hidden=true;el.textContent="";}
+}
+function protestTag(ends,full){const el=h("span","protest");el.dataset.protest=String(ends);if(full)el.dataset.full="1";paintProtest(el);return el;}
+function tickClocks(){document.querySelectorAll(".rclock[data-elapsed]").forEach(paintClock);document.querySelectorAll(".protest[data-protest]").forEach(paintProtest);}
 setInterval(tickClocks,1000);
 /* The leader travels between fixes. Only the two elements move - redrawing
    the strip four times a second would throw away the counts and the labels
@@ -1265,6 +1289,7 @@ function ingestMeet(doc){
       date:sm.date||null,
       lastLabel:sm.lastMat?sm.lastMat.label:null,leadFrac:sm.lastMat&&sm.distanceM?Math.min(1,sm.lastMat.m/sm.distanceM):0,
       gps:sm.gps||null,
+      protestEndsAt:sm.protestEndsAt||null,
       // Seconds since the gun as the server had it, and when we heard. The
       // clock runs on from there by this device's own stopwatch.
       elapsedS:sm.elapsedS!=null?sm.elapsedS:null,elapsedAt:Date.now(),gpsAt:Date.now(),
@@ -1436,7 +1461,7 @@ function adaptRace(doc){
     boxes,boxOf,teamRoster,
     fullTeams:Object.values(teamRoster).filter(x=>x.length>=(r.scorers||5)).length,
     shortTeams:Object.values(teamRoster).filter(x=>x.length<(r.scorers||5)).length,
-    entries:r.entries,teamCount:r.teamCount,course:doc.course||null};
+    entries:r.entries,teamCount:r.teamCount,course:doc.course||null,protestEndsAt:r.protestEndsAt||null};
 }
 /* a viewer who chose the Entries tab keeps it; one who was only there because nothing had happened yet moves on */
 function keepEntries(){return !!state.choseEntries;}
@@ -1627,6 +1652,7 @@ function setHeader(){
     $("#meetLine").textContent="";
     $("#raceName").textContent=RACE.name;
     sub.appendChild(h("span",null,(RACE.date?niceDate(RACE.date)+" ":"")+RACE.start));
+    if(RACE.status==="final"&&RACE.protestEndsAt)sub.appendChild(protestTag(RACE.protestEndsAt,true));
   }
 }
 /** A label cut to n characters, with an ellipsis when it had to be. */
@@ -1731,6 +1757,7 @@ function renderEvents(){
     w.appendChild(ws);row.appendChild(w);
     const t=h("div","ttl");t.textContent=r.name;const ts=h("small");ts.textContent=`${r.entries} entered · ${r.teamCount} teams`;t.appendChild(ts);row.appendChild(t);
     const st=h("div","st");st.appendChild(statusPill(r));
+    if(r.status==="final"&&r.protestEndsAt)st.appendChild(protestTag(r.protestEndsAt,false));
     // A lead vehicle knows where it is every few seconds; mats know three
     // times in a 5K. Where there is one, the bar follows it - which is also
     // what fills in the first four or five minutes, when the race is under way
