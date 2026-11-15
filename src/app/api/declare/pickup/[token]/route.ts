@@ -17,6 +17,7 @@ import {
 //                                    with &format=json.
 //   GET  ?signature=<id>             a pickup's signature, as a PNG.
 //   GET  (nothing)                   the staff page's view, as JSON.
+//   GET  ?device=<station name>      the same, with only that station's pickups in the log.
 //   POST { action, ... }             the staff and sign-off pages:
 //     'scan'   { code, by?, signature?, wait?, device? }
 //     'manual' { teamAccessId, side, by?, signature?, wait?, device? }
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     const code = q.get('code') ?? q.get('bib') ?? q.get('tag');
-    if (!code) return NextResponse.json(await pickupView(session), { headers: noStore });
+    if (!code) return NextResponse.json(await pickupView(session, { device: q.get('device') }), { headers: noStore });
     const result = await recordScan(session, code, { via: 'scan', device: q.get('device') ?? q.get('station') });
     if ((q.get('format') ?? '').toLowerCase() === 'json') return NextResponse.json(result, { headers: noStore });
     // A practice run says so in the scanner's log too.

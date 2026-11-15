@@ -126,6 +126,8 @@ export interface PickupView {
   items: Array<PickupItem & { due: number; given: number; schoolsDone: number; schools: number }>;
   schools: PickupSchool[];
   log: PickupLogRow[];
+  /** Every station's hand-overs, however the log was filtered or cut. */
+  logCount: number;
   waiting: PickupLogRow[];
 }
 
@@ -505,7 +507,15 @@ export async function signatureOf(session: Session, id: string): Promise<string 
   return row?.signature ?? null;
 }
 
-export async function pickupView(session: Session): Promise<PickupView> {
+/** A station's name as the log compares it: "Gift table 2" and "gift table 2 " are one station. */
+export const stationKey = (device: string | null | undefined) => (device ?? '').trim().toLowerCase();
+
+/**
+ * The packet table's view. `device`: only that station's hand-overs in the
+ * log (the "This station" filter), picked before the log is cut to its
+ * newest 200, so a quiet station's own are not pushed out by the busy ones.
+ */
+export async function pickupView(session: Session, opts: { device?: string | null } = {}): Promise<PickupView> {
   const teams = await db.select().from(teamDeclarationAccess).where(eq(teamDeclarationAccess.meetSessionId, session.id));
   const rows = await db.select({
     id: declarationPacketPickups.id,
@@ -625,7 +635,8 @@ export async function pickupView(session: Session): Promise<PickupView> {
       };
     }),
     schools,
-    log: allLog.slice(0, 200),
+    logCount: allLog.length,
+    log: (stationKey(opts.device) ? allLog.filter((r) => stationKey(r.device) === stationKey(opts.device)) : allLog).slice(0, 200),
     // Oldest first: the coach at the front of the line signs first.
     waiting: active.filter((r) => r.status === 'waiting').reverse(),
   };

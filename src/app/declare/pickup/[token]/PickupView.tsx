@@ -44,8 +44,10 @@ interface Station {
    * each pickup item. Null is everything, items added later included.
    */
   hands: string[] | null;
+  /** The Pickups list shows only this station's own (needs a station name). */
+  logMine: boolean;
 }
-const DEFAULT_STATION: Station = { askName: false, sign: 'none', device: '', hands: null };
+const DEFAULT_STATION: Station = { askName: false, sign: 'none', device: '', hands: null, logMine: false };
 
 /** Whether a station hands this out. */
 const handsOut = (station: Station, key: string) => !station.hands || station.hands.includes(key);
@@ -186,16 +188,24 @@ export default function PickupView({ token, initial, terms }: { token: string; i
     try { localStorage.setItem(STATION_KEY, JSON.stringify(s)); } catch { /* kept for this visit only */ }
   };
 
+  // This station's pickups only: asked of the server by the station's name.
+  const mine = station.logMine && station.device.trim() ? station.device.trim() : '';
   const refresh = useCallback(async () => {
     try {
-      const r = await fetch(api, { cache: 'no-store' });
+      const r = await fetch(mine ? `${api}?device=${encodeURIComponent(mine)}` : api, { cache: 'no-store' });
       if (!r.ok) throw new Error(String(r.status));
       setView(await r.json());
       setError(null);
     } catch {
       setError('Lost touch with the server - retrying');
     }
-  }, [api]);
+  }, [api, mine]);
+  // Switching the list, or renaming the station while it is filtered: at once, not at the next poll.
+  const firstLoad = useRef(true);
+  useEffect(() => {
+    if (firstLoad.current) { firstLoad.current = false; if (!mine) return; }
+    void refresh();
+  }, [mine, refresh]);
 
   useEffect(() => {
     const t = setInterval(() => { if (!document.hidden) void refresh(); }, POLL_MS);
@@ -464,7 +474,7 @@ export default function PickupView({ token, initial, terms }: { token: string; i
             <>
               <h2 className="text-sm font-semibold">End the practice run?</h2>
               <p className="text-sm text-gray-300">
-                Deletes the {view.log.length === 1 ? 'practice pickup' : `${view.log.length} practice pickups`} and {view.passes.given === 1 ? 'coach pass' : `${view.passes.given} coach passes`} recorded
+                Deletes the {view.logCount === 1 ? 'practice pickup' : `${view.logCount} practice pickups`} and {view.passes.given === 1 ? 'coach pass' : `${view.passes.given} coach passes`} recorded
                 in it, items included, and puts every station back on the real pickups.
               </p>
               <div className="flex gap-2">
@@ -645,9 +655,32 @@ export default function PickupView({ token, initial, terms }: { token: string; i
         </section>
 
         <section className="rounded-xl bg-gray-900/60 ring-1 ring-gray-800">
-          <h2 className="border-b border-gray-800 px-4 py-3 text-sm font-semibold">Pickups</h2>
+          <div className="flex flex-wrap items-center gap-2 border-b border-gray-800 px-4 py-2.5">
+            <h2 className="text-sm font-semibold">Pickups</h2>
+            <div className="ml-auto inline-flex rounded-md p-0.5 ring-1 ring-gray-700" role="group" aria-label="Which pickups to show">
+              {([['All', false], ['This station', true]] as const).map(([label, v]) => (
+                <button
+                  key={label}
+                  onClick={() => saveStation({ ...station, logMine: v })}
+                  aria-pressed={station.logMine === v}
+                  className={`rounded px-2.5 py-1 text-xs ${station.logMine === v ? 'bg-gray-700 font-medium text-white' : 'text-gray-400 hover:text-gray-200'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {station.logMine && !mine && (
+            <p className="border-b border-gray-800 px-4 py-2.5 text-xs text-amber-300">
+              Give this station a name under{' '}
+              <button onClick={() => setSetup(true)} className="underline">This station</button>
+              {' '}to see only its pickups. Showing every station&apos;s.
+            </p>
+          )}
           <ul className="divide-y divide-gray-800/70">
-            {view.log.length === 0 && <li className="px-4 py-8 text-center text-sm text-gray-500">{view.practice ? 'No practice pickups yet.' : 'Nothing picked up yet.'}</li>}
+            {view.log.length === 0 && <li className="px-4 py-8 text-center text-sm text-gray-500">
+              {mine ? `Nothing ${view.practice ? 'practiced' : 'picked up'} at ${mine} yet.` : view.practice ? 'No practice pickups yet.' : 'Nothing picked up yet.'}
+            </li>}
             {view.log.slice(0, 60).map((r) => (
               <li key={r.id} className={`flex items-start gap-3 px-4 py-2.5 ${r.undone ? 'opacity-40' : ''}`}>
                 <SchoolBadge name={r.teamName} badge={schoolOf.get(r.teamAccessId)?.badge} size={24} />
