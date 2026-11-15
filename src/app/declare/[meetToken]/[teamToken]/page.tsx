@@ -76,6 +76,8 @@ interface Race {
   maxPerSchool?: number;
   /** Every runner who could go in it answered before it can be finalized. */
   answerAll?: boolean;
+  /** Where a scratched runner's bib goes back ("the bib tent"); absent: the meet office. */
+  bibReturnAt?: string;
 }
 
 interface RosterAthlete {
@@ -503,6 +505,11 @@ export default function DeclarePage() {
   // A scratched runner's bib goes back to the meet office; this is what has.
   const bibBack = useMemo(
     () => new Map((data?.bibsReturned ?? []).map((b) => [b.athleteId, b.returnedAt])),
+    [data],
+  );
+  // Where that is: the meet's own words from the desk, the same on every race.
+  const bibPlace = useMemo(
+    () => data?.races.find((r) => r.bibReturnAt?.trim())?.bibReturnAt?.trim() || 'the meet office',
     [data],
   );
 
@@ -973,17 +980,17 @@ export default function DeclarePage() {
                     so nobody else runs on it; this says whether it is back. */}
                 {choice.kind === 'scratched' && (bibBack.has(athlete.id) ? (
                   <p className="mt-2.5 text-xs text-emerald-400">
-                    Bib received by the meet office
+                    Bib received at {bibPlace}
                     {' '}<span className="text-emerald-400/70">{new Date(bibBack.get(athlete.id)!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
                   </p>
                 ) : (
                   <p className="mt-2.5 text-xs text-amber-400">
-                    Hand {athlete.bib ? `bib #${athlete.bib}` : 'this bib'} in at the meet office
+                    Hand {athlete.bib ? `bib #${athlete.bib}` : 'this bib'} in at {bibPlace}
                   </p>
                 ))}
                 {choice.kind === 'race' && bibBack.has(athlete.id) && (
                   <p className="mt-2.5 text-xs text-amber-400">
-                    This bib was handed in - collect it from the meet office before the race
+                    This bib was handed in - collect it from {bibPlace} before the race
                   </p>
                 )}
               </li>
