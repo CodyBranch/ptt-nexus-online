@@ -107,6 +107,17 @@ export function sideWord(side: ItemSide | 'A', terms: Terms): string {
 /** The packets still to hand over. */
 const remaining = (s: PickupSchool): Side[] => s.sides.filter((x) => !x.pickup).map((x) => x.side);
 
+/**
+ * The sides of a school with anything still to hand out at this station:
+ * a packet, or an item line for that side. A roster names no side, so with
+ * two of these the table asks which before it opens the window.
+ */
+const sidesLeft = (s: PickupSchool, station: Station): Side[] => {
+  const left = new Set<Side>(handsOut(station, 'packets') ? remaining(s) : []);
+  for (const l of s.items) if (l.side !== 'S' && l.given < l.due && handsOut(station, itemKey(l.itemId))) left.add(l.side as Side);
+  return [...left].sort((a, b) => 'FMX'.indexOf(a) - 'FMX'.indexOf(b));
+};
+
 /** An item's lines a label ticks: its side's, the school's, or with 'A' every one. */
 const labelTicks = (l: ItemLine, labels: Array<Side | 'A'>) => labels.includes('A') || l.side === 'S' || labels.includes(l.side as Side);
 
@@ -153,6 +164,8 @@ export default function PickupView({ token, initial, terms }: { token: string; i
   const [station, setStation] = useState<Station>(DEFAULT_STATION);
   const [setup, setSetup] = useState(false);
   const [open, setOpen] = useState<Open | null>(null);
+  /** A roster (or whole-school label) scanned for a school with two sides left: which to hand over. */
+  const [ask, setAsk] = useState<{ teamAccessId: string; sides: Side[] } | null>(null);
   /** A label scanned while a window is open: said in the window. */
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -225,6 +238,14 @@ export default function PickupView({ token, initial, terms }: { token: string; i
     const label = scan.side as Side | 'A';
     const sides = !handsOut(station, 'packets') ? []
       : label === 'A' ? remaining(school) : remaining(school).filter((x) => x === label);
+    // A roster names no side: with both still to go, ask, then carry on as that side's label would.
+    if (!open && label === 'A' && sidesLeft(school, station).length > 1) {
+      setFlash(null);
+      setNotice(null);
+      setAsk({ teamAccessId: school.teamAccessId, sides: sidesLeft(school, station) });
+      return;
+    }
+    setAsk(null);
     if (open) {
       if (open.teamAccessId === school.teamAccessId) {
         // The same school's other label: tick its packet and items too.
@@ -239,6 +260,14 @@ export default function PickupView({ token, initial, terms }: { token: string; i
     setOpen({ teamAccessId: school.teamAccessId, sides, labels: [label] });
   }, [view.schools, open, station]);
 
+  /** The answer to "which packets?": open the window as that side's label (or every side) would. */
+  const chooseSide = (school: PickupSchool, side: Side | 'A') => {
+    setAsk(null);
+    const sides = !handsOut(station, 'packets') ? []
+      : side === 'A' ? remaining(school) : remaining(school).filter((x) => x === side);
+    setOpen({ teamAccessId: school.teamAccessId, sides, labels: [side] });
+  };
+
   // The tablet app's camera.
   useEffect(() => {
     const onScan = (e: Event) => { void scanned(String((e as CustomEvent).detail ?? '')); };
@@ -249,7 +278,7 @@ export default function PickupView({ token, initial, terms }: { token: string; i
   // A scanner gun typing while a window is open: nothing has the focus to
   // take it, so catch the burst here (a person does not type 30 keys a second).
   useEffect(() => {
-    if (!open) return;
+    if (!open && !ask) return;
     let buf = '';
     let last = 0;
     const onKey = (e: KeyboardEvent) => {
@@ -267,7 +296,7 @@ export default function PickupView({ token, initial, terms }: { token: string; i
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, scanned]);
+  }, [open, ask, scanned]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -637,6 +666,30 @@ export default function PickupView({ token, initial, terms }: { token: string; i
         <span className="mr-2">Scanner URL (marks a packet picked up straight away, no window):</span>
         <code className="break-all text-gray-300">{scannerUrl}<span className="text-gray-500">{'{label code}'}</span></code>
       </footer>}
+
+      {ask && !open && schoolOf.get(ask.teamAccessId) && (() => {
+        const s = schoolOf.get(ask.teamAccessId)!;
+        const choices: Array<Side | 'A'> = [...ask.sides, 'A'];
+        return (
+          <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`${s.name}: which packets`}>
+            <div className="w-full max-w-md rounded-t-2xl bg-gray-900 p-5 ring-1 ring-gray-700 sm:rounded-2xl">
+              <p className="text-lg font-semibold">{s.name}</p>
+              <p className="mt-0.5 text-sm text-gray-400">A roster has no side on it. Which is this pickup for?</p>
+              <div className="mt-4 grid gap-2" style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}>
+                {choices.map((side) => (
+                  <button key={side} type="button" onClick={() => chooseSide(s, side)}
+                    className={`min-h-[56px] rounded-xl border px-3 py-3 text-base font-semibold touch-manipulation ${
+                      side === 'A' ? 'border-gray-600 bg-gray-800 text-gray-100 active:bg-gray-700' : 'border-emerald-600 bg-emerald-700 text-white active:bg-emerald-600'}`}>
+                    {side === 'A' ? 'Both' : sideWord(side, terms)}
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => { setAsk(null); if (quietFocus()) setTimeout(() => input.current?.focus(), 0); }}
+                className="mt-3 w-full py-2 text-sm text-gray-400 hover:text-gray-200">Cancel</button>
+            </div>
+          </div>
+        );
+      })()}
 
       {open && openSchool && (
         <PacketWindow key={openSchool.teamAccessId} school={openSchool} initialSides={open.sides} extraSides={open.sides} labels={open.labels}
