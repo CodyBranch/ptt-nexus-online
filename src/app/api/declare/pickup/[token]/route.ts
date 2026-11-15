@@ -73,9 +73,24 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const body = await request.json().catch(() => ({})) as {
       action?: string; code?: string; teamAccessId?: string; side?: string;
       by?: string; signature?: string; wait?: boolean; device?: string; ids?: string[]; id?: string;
-      staffId?: string; name?: string; item?: string; on?: boolean; lines?: unknown;
+      staffId?: string; name?: string; item?: string; on?: boolean; lines?: unknown; practice?: boolean;
     };
     const opts = { by: body.by, signature: body.signature, wait: body.wait === true, device: body.device };
+
+    // A hand-over says whether it was made in a practice run. One the tablet
+    // held offline (or a screen not yet refreshed) and sent after the run
+    // started or ended is refused, never recorded on the other side of it: a
+    // practice hat must not reach the desk, nor a real one be deleted with the run.
+    if (['scan', 'manual', 'items', 'checkin'].includes(body.action ?? '') && typeof body.practice === 'boolean'
+      && body.practice !== !!session.pickupPracticeAt) {
+      return NextResponse.json({
+        status: 'unknown',
+        practiceChanged: true,
+        error: session.pickupPracticeAt
+          ? 'A practice run has started since this was made, so it was not recorded. Do it again.'
+          : 'That was made during a practice run that has ended, so it was not recorded. Do it again if it was real.',
+      }, { status: 409, headers: noStore });
+    }
 
     if (body.action === 'scan') {
       return NextResponse.json(await recordScan(session, body.code, { ...opts, via: 'scan' }), { headers: noStore });

@@ -202,12 +202,20 @@ export default function PickupView({ token, initial, terms }: { token: string; i
     return () => clearInterval(t);
   }, [refresh]);
 
+  // Whether this screen is in a practice run, sent with every hand-over: one
+  // the tablet held offline and sends after the run started or ended is refused
+  // rather than landing on the wrong side of it (a practice hat counted for real).
+  const practicing = view.practice != null;
   const post = useCallback(async (body: Record<string, unknown>) => {
-    const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const res = await r.json().catch(() => ({})) as Record<string, unknown> & { held?: boolean; error?: string };
+    const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, practice: practicing }) });
+    const res = await r.json().catch(() => ({})) as Record<string, unknown> & { held?: boolean; error?: string; practiceChanged?: boolean };
+    if (res.practiceChanged) {
+      void refresh();
+      throw Object.assign(new Error(res.error ?? 'Not recorded'), { practiceChanged: true });
+    }
     if (!r.ok && !res.held) throw new Error(res.error ?? 'Not recorded');
     return res;
-  }, [api]);
+  }, [api, practicing, refresh]);
 
   const closeWindow = useCallback(() => {
     setOpen(null);
@@ -348,7 +356,9 @@ export default function PickupView({ token, initial, terms }: { token: string; i
       });
       closeWindow();
     } catch (e) {
-      setNotice(`${e instanceof Error ? e.message : 'Not recorded'} - check the connection and try again.`);
+      // The run started or ended under this screen: the message says so, the connection is fine.
+      setNotice((e as { practiceChanged?: boolean }).practiceChanged ? (e as Error).message
+        : `${e instanceof Error ? e.message : 'Not recorded'} - check the connection and try again.`);
     } finally {
       setBusy(false);
       await refresh();
