@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
         venueId: recordSets.venueId,
         meetSeriesId: recordSets.meetSeriesId,
         eligibilityRules: recordSets.eligibilityRules,
+        breakPolicy: recordSets.breakPolicy,
         isActive: recordSets.isActive,
         isPublic: recordSets.isPublic,
         createdAt: recordSets.createdAt,
@@ -85,6 +86,9 @@ export async function POST(request: NextRequest) {
         venueId: data.venueId || null,
         meetSeriesId: data.meetSeriesId || null,
         eligibilityRules: data.eligibilityRules ?? [],
+        // A desk may say how breaks are handled; 'watch' is refused here, as a
+        // desk cannot make a set it then may not write
+        breakPolicy: data.breakPolicy === 'confirm' ? 'confirm' : 'auto',
         isPublic: data.isPublic ?? true,
         notes: data.notes || null,
       })

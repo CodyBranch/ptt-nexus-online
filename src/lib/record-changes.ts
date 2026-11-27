@@ -1,7 +1,7 @@
 import { db } from '@/db/client';
 import { records, recordSplits, recordHistory, recordSets, courses, eventDefinitions } from '@/db/schema';
 import { and, eq, isNull, SQL } from 'drizzle-orm';
-import { isRecordLevel } from '@/types';
+import { isRecordLevel, RECORD_LEVELS } from '@/types';
 
 /**
  * Every change to a record goes through here, so every change is logged the
@@ -29,6 +29,8 @@ export interface RecordSnapshot {
   courseId: string | null;
   level: string | null;
   divisionKey: string | null;
+  /** Hurdle height or implement ('33in', '4kg'); null for events without one */
+  eventSpec: string | null;
   holderNo: number;
   mark: string;
   markSortable: number;
@@ -39,6 +41,8 @@ export interface RecordSnapshot {
   recordDate: string | null;
   location: string | null;
   wind: number | null;
+  autoTimed: boolean;
+  altitudeAdjusted: boolean;
   notes: string | null;
   source: string | null;
   carriedFromCourseId: string | null;
@@ -67,6 +71,8 @@ export interface RecordFields {
   courseId?: string | null;
   level?: string | null;
   divisionKey?: string | null;
+  /** Left out (undefined): an existing record keeps its own; a new one has none */
+  eventSpec?: string | null;
   holderNo?: number;
   mark: string;
   markSortable: number;
@@ -77,6 +83,9 @@ export interface RecordFields {
   recordDate?: string | null;
   location?: string | null;
   wind?: number | null;
+  /** Left out: an existing record keeps its value; a new one is auto timed, not altitude adjusted */
+  autoTimed?: boolean;
+  altitudeAdjusted?: boolean;
   notes?: string | null;
   source?: string | null;
   carriedFromCourseId?: string | null;
@@ -105,6 +114,7 @@ export function toSnapshot(r: typeof records.$inferSelect, splits: SplitSnapshot
     courseId: r.courseId ?? null,
     level: r.level ?? null,
     divisionKey: r.divisionKey ?? null,
+    eventSpec: r.eventSpec ?? null,
     holderNo: r.holderNo,
     mark: r.mark,
     markSortable: r.markSortable,
@@ -115,6 +125,8 @@ export function toSnapshot(r: typeof records.$inferSelect, splits: SplitSnapshot
     recordDate: r.recordDate ?? null,
     location: r.location ?? null,
     wind: r.wind ?? null,
+    autoTimed: r.autoTimed ?? true,
+    altitudeAdjusted: r.altitudeAdjusted ?? false,
     notes: r.notes ?? null,
     source: r.source ?? null,
     carriedFromCourseId: r.carriedFromCourseId ?? null,
@@ -124,12 +136,16 @@ export function toSnapshot(r: typeof records.$inferSelect, splits: SplitSnapshot
   };
 }
 
-/** The record that holds this place: set, event, gender, course, level, division, holder. */
+/**
+ * The record that holds this place: set, event, gender, course, level,
+ * division, event spec, holder. A key without an event spec (as every XC desk
+ * sends) is the record with none.
+ */
 export async function findByKey(tx: Tx, k: {
   recordSetId: string; eventCode: string; gender: string;
-  courseId?: string | null; level?: string | null; divisionKey?: string | null; holderNo?: number;
+  courseId?: string | null; level?: string | null; divisionKey?: string | null; eventSpec?: string | null; holderNo?: number;
 }): Promise<RecordSnapshot | null> {
-  const nullable = (col: typeof records.courseId | typeof records.level | typeof records.divisionKey, v: string | null | undefined): SQL =>
+  const nullable = (col: typeof records.courseId | typeof records.level | typeof records.divisionKey | typeof records.eventSpec, v: string | null | undefined): SQL =>
     v == null || v === '' ? isNull(col) : eq(col, v);
   const [r] = await tx
     .select({ id: records.id })
@@ -141,21 +157,38 @@ export async function findByKey(tx: Tx, k: {
       nullable(records.courseId, k.courseId),
       nullable(records.level, k.level),
       nullable(records.divisionKey, k.divisionKey),
+      nullable(records.eventSpec, k.eventSpec),
       eq(records.holderNo, k.holderNo ?? 1),
     ))
     .limit(1);
   return r ? loadSnapshot(tx, r.id) : null;
 }
 
-/** Lower is better for times; higher for jumps, throws and points. */
-export async function lowerIsBetter(tx: Tx, eventCode: string): Promise<boolean> {
+/**
+ * Lower is better for times; higher for jumps, throws and points. Null for
+ * an event code Nexus Online does not know: guessing would let a shorter
+ * jump or fewer points "break" a record, so the caller refuses instead.
+ */
+export async function lowerIsBetter(tx: Tx, eventCode: string): Promise<boolean | null> {
   if (eventCode.startsWith('XC-')) return true;
   const [e] = await tx
     .select({ lower: eventDefinitions.lowerIsBetter })
     .from(eventDefinitions)
     .where(eq(eventDefinitions.id, eventCode))
     .limit(1);
-  return e?.lower ?? true;
+  if (!e) return null;
+  return e.lower ?? true;
+}
+
+/**
+ * Null when a desk may change records in this set; otherwise why not, with
+ * the set's name for the desk to show. 'watch' sets (world, national…) are
+ * kept by the body that owns them, not by meet desks.
+ */
+export async function deskWriteRefusal(tx: Tx, recordSetId: string): Promise<string | null> {
+  const [set] = await tx.select({ name: recordSets.name, policy: recordSets.breakPolicy }).from(recordSets).where(eq(recordSets.id, recordSetId)).limit(1);
+  if (set?.policy === 'watch') return `${set.name} is watch only on Nexus Online: its records are kept by the body that owns it, not changed from a meet desk`;
+  return null;
 }
 
 export function isBetter(lower: boolean, candidate: number, current: number): boolean {
@@ -175,7 +208,10 @@ export async function validateFields(tx: Tx, f: RecordFields): Promise<string | 
   if (!f.eventCode) return 'eventCode is required';
   if (f.gender !== 'M' && f.gender !== 'F') return 'gender must be M or F';
   if (!f.mark || typeof f.markSortable !== 'number' || !Number.isFinite(f.markSortable)) return 'mark and markSortable are required';
-  if (f.level != null && f.level !== '' && !isRecordLevel(f.level)) return `level "${f.level}" is not one of high_school, college, middle_school, youth, open`;
+  if (f.level != null && f.level !== '' && !isRecordLevel(f.level)) return `level "${f.level}" is not one of ${RECORD_LEVELS.map((l) => l.value).join(', ')}`;
+  if (f.eventSpec != null && (typeof f.eventSpec !== 'string' || f.eventSpec.trim().length > 24)) return 'eventSpec must be a short text like 33in or 4kg';
+  if (f.autoTimed !== undefined && typeof f.autoTimed !== 'boolean') return 'autoTimed must be true or false';
+  if (f.altitudeAdjusted !== undefined && typeof f.altitudeAdjusted !== 'boolean') return 'altitudeAdjusted must be true or false';
   const [set] = await tx.select({ id: recordSets.id, active: recordSets.isActive }).from(recordSets).where(eq(recordSets.id, f.recordSetId)).limit(1);
   if (!set || set.active === false) return 'That record set does not exist or was deleted';
   if (f.courseId) {
@@ -213,6 +249,12 @@ export async function writeRecord(tx: Tx, id: string | null, f: RecordFields, pr
     revision: prevRevision + 1,
     lastSyncedAt: new Date(),
     updatedAt: new Date(),
+    // Left out: an existing record keeps its own value, a new one takes the
+    // column's default (no spec, auto timed, not altitude adjusted). An XC
+    // desk never sends these, and must not reset them.
+    ...(f.eventSpec !== undefined ? { eventSpec: clean(f.eventSpec) } : {}),
+    ...(f.autoTimed !== undefined ? { autoTimed: f.autoTimed } : {}),
+    ...(f.altitudeAdjusted !== undefined ? { altitudeAdjusted: f.altitudeAdjusted } : {}),
   };
   let rid = id;
   const exists = id ? (await tx.select({ id: records.id }).from(records).where(eq(records.id, id)).limit(1)).length > 0 : false;
@@ -238,6 +280,8 @@ export function fieldsOf(s: RecordSnapshot): RecordFields {
   return {
     recordSetId: s.recordSetId, eventCode: s.eventCode, gender: s.gender, courseId: s.courseId,
     level: s.level, divisionKey: s.divisionKey, holderNo: s.holderNo, mark: s.mark, markSortable: s.markSortable,
+    // A snapshot logged before these were kept has none: left out, so the record keeps its own
+    eventSpec: s.eventSpec, autoTimed: s.autoTimed, altitudeAdjusted: s.altitudeAdjusted,
     athleteName: s.athleteName, teamName: s.teamName, organizationId: s.organizationId, meetName: s.meetName,
     recordDate: s.recordDate, location: s.location, wind: s.wind, notes: s.notes, source: s.source,
     carriedFromCourseId: s.carriedFromCourseId, splits: s.splits,
@@ -321,7 +365,8 @@ export async function revertHistory(historyId: string, changedBy: string): Promi
       }
       // Something else may hold the place the old record would go back to
       // (a new record set at the same key after this one was deleted).
-      const holder = await findByKey(tx, target);
+      // An entry logged before event specs were kept has none: the record's own
+      const holder = await findByKey(tx, { ...target, eventSpec: target.eventSpec === undefined ? current?.eventSpec ?? null : target.eventSpec });
       if (holder && holder.id !== id) {
         return { ok: false as const, error: `${holder.athleteName ?? 'Another record'} (${holder.mark}) now holds that place. Revert or delete that one first.` };
       }
@@ -371,13 +416,16 @@ export async function applyDeskChange(index: number, c: DeskRecordChange, meta: 
         if (c.baseRevision != null && c.baseRevision !== current.revision) {
           return { index, status: 'conflict' as const, record: current, message: 'Changed on Nexus Online since this desk pulled it' };
         }
+        const refused = await deskWriteRefusal(tx, current.recordSetId);
+        if (refused) return { index, status: 'error' as const, record: current, message: refused };
         if (c.kind === 'delete') {
           await deleteRecordLogged(tx, current.id, meta);
           return { index, status: 'deleted' as const, record: null };
         }
         const bad = await validateFields(tx, c);
         if (bad) return { index, status: 'error' as const, record: current, message: bad };
-        const holder = await findByKey(tx, c);
+        // An edit that leaves the spec out keeps the record's own
+        const holder = await findByKey(tx, { ...c, eventSpec: c.eventSpec === undefined ? current.eventSpec : c.eventSpec });
         if (holder && holder.id !== current.id) {
           return { index, status: 'conflict' as const, record: holder, message: 'Another record already holds that event, course and level' };
         }
@@ -389,6 +437,8 @@ export async function applyDeskChange(index: number, c: DeskRecordChange, meta: 
       // claim
       const bad = await validateFields(tx, c);
       if (bad) return { index, status: 'error' as const, record: null, message: bad };
+      const refused = await deskWriteRefusal(tx, c.recordSetId);
+      if (refused) return { index, status: 'error' as const, record: null, message: refused };
       const byId = c.recordId ? await loadSnapshot(tx, c.recordId) : null;
       const current = byId && byId.recordSetId === c.recordSetId ? byId : await findByKey(tx, c);
       if (!current) {
@@ -397,6 +447,9 @@ export async function applyDeskChange(index: number, c: DeskRecordChange, meta: 
         return { index, status: 'created' as const, record: after };
       }
       const lower = await lowerIsBetter(tx, c.eventCode);
+      if (lower == null) {
+        return { index, status: 'error' as const, record: current, message: `Event ${c.eventCode} is not in Nexus Online's event list, so it cannot tell whether a lower or a higher mark wins` };
+      }
       if (!isBetter(lower, c.markSortable, current.markSortable)) {
         return {
           index, status: 'not_better' as const, record: current,
@@ -404,7 +457,8 @@ export async function applyDeskChange(index: number, c: DeskRecordChange, meta: 
         };
       }
       // The new holder's splits replace the old holder's, none or not.
-      const after = await writeRecord(tx, current.id, { ...c, splits: c.splits ?? [], courseId: current.courseId, level: current.level, divisionKey: current.divisionKey, holderNo: current.holderNo }, current.revision);
+      // The place is the record's: its course, level, division, spec and holder
+      const after = await writeRecord(tx, current.id, { ...c, splits: c.splits ?? [], courseId: current.courseId, level: current.level, divisionKey: current.divisionKey, eventSpec: current.eventSpec, holderNo: current.holderNo }, current.revision);
       await logChange(tx, 'broken', current, after, meta);
       return { index, status: 'broken' as const, record: after };
     });

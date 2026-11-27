@@ -91,6 +91,7 @@ export async function POST(request: NextRequest) {
           venueId: rs.venueId,
           meetSeriesId: rs.meetSeriesId,
           eligibilityRules: rs.eligibilityRules,
+          breakPolicy: rs.breakPolicy,
           records: recs.map((r) => toSnapshot(r, (byRecord.get(r.id) ?? []).sort((a, b) => a.distanceMeters - b.distanceMeters))),
           // Deleted since `since` and not put back since.
           deletedRecordIds: [...new Set(deleted)].filter((id) => !current.has(id)),

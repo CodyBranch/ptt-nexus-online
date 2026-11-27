@@ -3,7 +3,7 @@ import { db } from '@/db/client';
 import { records } from '@/db/schema';
 import { eq, and, SQL } from 'drizzle-orm';
 import { checkRelayAuth, relayAuthKey } from '@/lib/relay-auth';
-import { validateFields, findByKey, writeRecord, logChange, type RecordFields } from '@/lib/record-changes';
+import { validateFields, findByKey, writeRecord, logChange, type RecordFields, deskWriteRefusal } from '@/lib/record-changes';
 
 export async function GET(
   request: NextRequest,
@@ -61,6 +61,8 @@ export async function POST(
     const result = await db.transaction(async (tx) => {
       const bad = await validateFields(tx, fields);
       if (bad) return { status: 400, body: { error: bad } };
+      const refused = await deskWriteRefusal(tx, id);
+      if (refused) return { status: 403, body: { error: refused } };
       const holder = await findByKey(tx, fields);
       if (holder) return { status: 409, body: { error: 'A record already holds that event, course and level', record: holder } };
       const after = await writeRecord(tx, null, fields);

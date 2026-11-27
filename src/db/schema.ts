@@ -241,6 +241,9 @@ export const recordSets = pgTable('record_sets', {
   // Eligibility rules (JSON array of conditions, AND logic)
   eligibilityRules: jsonb('eligibility_rules').default([]),
 
+  // What a desk may do with it (RecordBreakPolicy): 'watch' sets take no desk changes
+  breakPolicy: text('break_policy').notNull().default('auto'),
+
   // Metadata
   isActive: boolean('is_active').default(true),
   isPublic: boolean('is_public').default(true),
@@ -273,6 +276,9 @@ export const records = pgTable('records', {
   courseId: uuid('course_id').references(() => courses.id),
   level: text('level'), // RecordLevel | null (any level)
   divisionKey: text('division_key'), // a race inside a meet series: 'Gold', 'Open'
+  // Hurdle height or implement ('33in', '4kg', '12lb'): a 30in race never
+  // shares a 33in record. Null for events without one (all of XC).
+  eventSpec: text('event_spec'),
   holderNo: integer('holder_no').notNull().default(1), // 2, 3… for a tie
   carriedFromCourseId: uuid('carried_from_course_id').references(() => courses.id),
   revision: integer('revision').notNull().default(1),
@@ -310,7 +316,7 @@ export const records = pgTable('records', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 }, (table) => [
   unique('records_key_unique')
-    .on(table.recordSetId, table.eventCode, table.gender, table.courseId, table.level, table.divisionKey, table.holderNo)
+    .on(table.recordSetId, table.eventCode, table.gender, table.courseId, table.level, table.divisionKey, table.eventSpec, table.holderNo)
     .nullsNotDistinct(),
   index('idx_records_set').on(table.recordSetId),
   index('idx_records_course').on(table.courseId),

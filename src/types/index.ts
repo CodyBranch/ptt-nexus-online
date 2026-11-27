@@ -51,7 +51,7 @@ export type RecordScope =
  * never a high school 5K record, even on the same course in the same set.
  * Null on a record means any level (the older track sets).
  */
-export type RecordLevel = 'high_school' | 'college' | 'middle_school' | 'youth' | 'open';
+export type RecordLevel = 'high_school' | 'college' | 'middle_school' | 'youth' | 'open' | 'masters';
 
 export const RECORD_LEVELS: { value: RecordLevel; label: string }[] = [
   { value: 'high_school', label: 'High school' },
@@ -59,7 +59,20 @@ export const RECORD_LEVELS: { value: RecordLevel; label: string }[] = [
   { value: 'middle_school', label: 'Middle school' },
   { value: 'youth', label: 'Youth' },
   { value: 'open', label: 'Open' },
+  { value: 'masters', label: 'Masters' },
 ];
+
+/**
+ * What a desk may do with a record set. 'auto' and 'confirm' are both
+ * writable by desks (confirm is the desk's own step before it pushes);
+ * 'watch' sets (world, national…) are kept by the body that owns them, and
+ * /sync/up refuses desk changes to them. Every set is 'auto' unless set.
+ */
+export type RecordBreakPolicy = 'auto' | 'confirm' | 'watch';
+
+export function isRecordBreakPolicy(v: unknown): v is RecordBreakPolicy {
+  return v === 'auto' || v === 'confirm' || v === 'watch';
+}
 
 export function isRecordLevel(v: unknown): v is RecordLevel {
   return typeof v === 'string' && RECORD_LEVELS.some((l) => l.value === v);
