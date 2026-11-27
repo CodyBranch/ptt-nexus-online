@@ -1,5 +1,6 @@
 'use server';
 
+import { isRecordBreakPolicy } from '@/types';
 import { db } from '@/db/client';
 import { recordSets, records, recordHistory, eventDefinitions, venues, courses, meetSeries } from '@/db/schema';
 import { eq, or, sql, and, SQL, desc } from 'drizzle-orm';
@@ -86,6 +87,7 @@ export async function createRecordSet(data: {
   eligibilityRules?: unknown[];
   isPublic?: boolean;
   notes?: string;
+  breakPolicy?: string;
 }) {
   await requireAdmin();
   const result = await db
@@ -103,6 +105,7 @@ export async function createRecordSet(data: {
       eligibilityRules: data.eligibilityRules ?? [],
       isPublic: data.isPublic ?? true,
       notes: data.notes || null,
+      breakPolicy: isRecordBreakPolicy(data.breakPolicy) ? data.breakPolicy : 'auto',
     })
     .returning({ id: recordSets.id });
 
@@ -125,9 +128,11 @@ export async function updateRecordSet(
     eligibilityRules: unknown[];
     isPublic: boolean;
     notes: string;
+    breakPolicy: string;
   }>
 ) {
   await requireAdmin();
+  if (data.breakPolicy !== undefined && !isRecordBreakPolicy(data.breakPolicy)) throw new Error('breakPolicy must be auto, confirm or watch');
   await db
     .update(recordSets)
     .set({
@@ -193,6 +198,9 @@ export async function createRecord(data: {
   courseId?: string | null;
   level?: string | null;
   divisionKey?: string | null;
+  eventSpec?: string | null;
+  autoTimed?: boolean;
+  altitudeAdjusted?: boolean;
   mark: string;
   markSortable: number;
   athleteName?: string;
@@ -240,6 +248,9 @@ export async function updateRecord(
     courseId: string | null;
     level: string | null;
     divisionKey: string | null;
+    eventSpec: string | null;
+    autoTimed: boolean;
+    altitudeAdjusted: boolean;
   }>
 ) {
   const session = await requireAdmin();

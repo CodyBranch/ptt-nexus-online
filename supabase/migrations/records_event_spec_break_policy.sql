@@ -16,8 +16,13 @@
 --   * auto_timed and altitude_adjusted already exist; the app now writes and
 --     returns them.
 --
--- Idempotent. Run BEFORE the deploy that reads it: drizzle selects every
--- column. Needs Cody's OK, like every production migration.
+-- Idempotent, and one transaction: all of it or none. Run BEFORE the deploy
+-- that reads it: drizzle selects every column. Needs Cody's OK, like every
+-- production migration.
+--
+-- A set is made watch only from the dashboard (Edit Record Set → Desks).
+
+BEGIN;
 
 ALTER TABLE "records" ADD COLUMN IF NOT EXISTS "event_spec" text;
 
@@ -27,13 +32,11 @@ DO $$ BEGIN
     CHECK ("break_policy" IN ('auto', 'confirm', 'watch'));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
--- The key, now with the event spec. Dropped and added in one transaction so
--- there is never a moment without it.
-BEGIN;
+-- The key, now with the event spec (dropped and added in this transaction,
+-- so there is never a moment without it).
 ALTER TABLE "records" DROP CONSTRAINT IF EXISTS "records_key_unique";
 ALTER TABLE "records" ADD CONSTRAINT "records_key_unique"
   UNIQUE NULLS NOT DISTINCT ("record_set_id","event_code","gender","course_id","level","division_key","event_spec","holder_no");
-COMMIT;
 
 INSERT INTO event_definitions (id, name, short_name, event_type, category, ind_rel, distance, units, venue_filter, sort_order, is_wind_affected, lower_is_better, mark_format, event_code, gender_neutral_name) VALUES
   ('1600m', '1600 Meters', '1600m', 'track_middle', 'RUN', 'I', 1600, 'M', 'both', 895, false, true, 'time', '1600m', '1600 Meters'),
@@ -42,3 +45,5 @@ INSERT INTO event_definitions (id, name, short_name, event_type, category, ind_r
   ('55m', '55 Meters', '55m', 'track_sprint', 'STRAIGHT', 'I', 55, 'M', 'indoor', 790, true, true, 'time', '55m', '55 Meters'),
   ('55mH', '55 Meter Hurdles', '55mH', 'track_hurdles', 'STRAIGHT', 'I', 55, 'M', 'indoor', 1380, true, true, 'time', '55mH', '55 Meter Hurdles')
 ON CONFLICT (id) DO NOTHING;
+
+COMMIT;

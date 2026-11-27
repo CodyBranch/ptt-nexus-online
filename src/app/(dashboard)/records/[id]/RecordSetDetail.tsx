@@ -116,6 +116,9 @@ interface RecordView {
   courseId: string | null;
   level: string | null;
   divisionKey: string | null;
+  eventSpec?: string | null;
+  autoTimed?: boolean | null;
+  altitudeAdjusted?: boolean | null;
   holderNo: number;
   carriedFromCourseId: string | null;
 }
@@ -198,6 +201,8 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
   const [courseId, setCourseId] = useState('');
   const [level, setLevel] = useState('');
   const [divisionKey, setDivisionKey] = useState('');
+  const [eventSpec, setEventSpec] = useState('');
+  const [handTimed, setHandTimed] = useState(false);
   const courseName = useMemo(() => new Map(courses.map((c) => [c.id, c.name])), [courses]);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -368,6 +373,8 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
           courseId: courseId || null,
           level: level || null,
           divisionKey: divisionKey.trim() || null,
+          eventSpec: eventSpec.trim() || null,
+          autoTimed: !handTimed,
         });
         // Reset form
         setEventCode('');
@@ -382,6 +389,8 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
         setCourseId('');
         setLevel('');
         setDivisionKey('');
+        setEventSpec('');
+        setHandTimed(false);
         setShowAddForm(false);
       } catch (err) {
         setAddError(err instanceof Error ? err.message : 'Failed to add record');
@@ -650,7 +659,15 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
               <input type="text" value={divisionKey} onChange={(e) => setDivisionKey(e.target.value)}
                 placeholder="Gold, Open… or blank" className={inputClass} />
             </div>
-            <div />
+            <div>
+              <label className="block text-xs text-gray-400 mb-1" title="Part of the record: a 30in race never shares a 33in record">Hurdles / implement</label>
+              <input type="text" value={eventSpec} onChange={(e) => setEventSpec(e.target.value)}
+                placeholder="33in, 4kg… or blank" className={inputClass} />
+              <label className="mt-1 flex items-center gap-1.5 text-xs text-gray-400">
+                <input type="checkbox" checked={handTimed} onChange={(e) => setHandTimed(e.target.checked)} className="rounded border-gray-600" />
+                Hand timed
+              </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-4 gap-3">
@@ -726,6 +743,17 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
                         <span className="px-1.5 py-0.5 text-[10px] rounded bg-gray-800 text-gray-300 border border-gray-700">
                           {record.divisionKey}
                         </span>
+                      )}
+                      {record.eventSpec && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded bg-purple-500/10 text-purple-300 border border-purple-500/20">
+                          {record.eventSpec}
+                        </span>
+                      )}
+                      {record.autoTimed === false && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded bg-gray-800 text-gray-400 border border-gray-700">hand timed</span>
+                      )}
+                      {record.altitudeAdjusted && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded bg-gray-800 text-gray-400 border border-gray-700">altitude adjusted</span>
                       )}
                       {record.holderNo > 1 && (
                         <span className="px-1.5 py-0.5 text-[10px] rounded bg-gray-800 text-gray-400 border border-gray-700">tie</span>

@@ -20,6 +20,7 @@ interface RecordSetData {
   eligibilityRules: unknown;
   isPublic: boolean | null;
   notes: string | null;
+  breakPolicy?: string | null;
 }
 
 interface AnchorOptions {
@@ -45,6 +46,7 @@ export default function RecordSetForm({ recordSet, anchors }: Props) {
   const [gender, setGender] = useState(recordSet?.gender ?? '');
   const [season, setSeason] = useState(recordSet?.season ?? '');
   const [isPublic, setIsPublic] = useState(recordSet?.isPublic ?? true);
+  const [breakPolicy, setBreakPolicy] = useState(recordSet?.breakPolicy ?? 'auto');
   const [notes, setNotes] = useState(recordSet?.notes ?? '');
   // What the set belongs to: a venue (course and facility records) or a meet
   // series (meet and race records). One or the other, or neither.
@@ -88,6 +90,7 @@ export default function RecordSetForm({ recordSet, anchors }: Props) {
       meetSeriesId: anchor.startsWith('series:') ? anchor.slice(7) : null,
       isPublic,
       notes: notes.trim() || undefined,
+      breakPolicy,
     };
 
     startTransition(async () => {
@@ -195,6 +198,18 @@ export default function RecordSetForm({ recordSet, anchors }: Props) {
               className="rounded border-gray-600" />
             Publicly visible
           </label>
+        </div>
+        <div className="mt-4">
+          <label className="block text-xs text-gray-400 mb-1">Desks</label>
+          <select value={breakPolicy} onChange={(e) => setBreakPolicy(e.target.value)} className={inputClass}>
+            <option value="auto">Desks update it when a record is broken</option>
+            <option value="confirm">Desks update it after the desk confirms a break</option>
+            <option value="watch">Watch only: desks show it, never change it</option>
+          </select>
+          <p className="mt-1 text-xs text-gray-600">
+            Watch only is for sets kept by the body that owns them (world, national, state): a meet desk shows a mark under one,
+            and Nexus Online refuses any change a desk sends to it. Edits here still work.
+          </p>
         </div>
       </div>
 
