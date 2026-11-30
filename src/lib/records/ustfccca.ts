@@ -237,6 +237,16 @@ function same(a: RecordSnapshot, f: RecordFields): boolean {
  * changed or removed, each change in the history. Ties are co-holders, in the
  * list's order. Runs inside the caller's transaction.
  */
+/**
+ * Who a list's set is for, as the desk's eligibility rules: the Collegiate
+ * list any college athlete; a division's list only athletes of teams linked
+ * to a school in that division (the desk's teams.college_division).
+ */
+export function ustfcccaRules(list: number): Array<{ type: string; value: string | boolean }> {
+  const div: Record<number, string> = { 33: 'ncaa_d1', 8: 'ncaa_d2', 9: 'ncaa_d3', 86: 'naia', 10: 'njcaa' };
+  return div[list] ? [{ type: 'college_division', value: div[list] }] : [{ type: 'is_collegiate', value: true }];
+}
+
 export async function importUstfcccaList(tx: Tx, parsed: ParsedList, changedBy: string): Promise<ImportOutcome> {
   const meta: ChangeMeta = { changedBy, source: 'ustfccca_import' };
   const mark = marker(parsed.list, parsed.sublist);
@@ -247,11 +257,11 @@ export async function importUstfcccaList(tx: Tx, parsed: ParsedList, changedBy: 
   if (!set) {
     [set] = await tx.insert(recordSets).values({
       name: parsed.name, abbreviation: parsed.abbreviation, scope: 'collegiate', season: parsed.season,
-      breakPolicy: 'watch', isPublic: true, eligibilityRules: [], notes,
+      breakPolicy: 'watch', isPublic: true, eligibilityRules: ustfcccaRules(parsed.list), notes,
     }).returning();
     createdSet = true;
   } else {
-    await tx.update(recordSets).set({ name: parsed.name, abbreviation: parsed.abbreviation, season: parsed.season, breakPolicy: 'watch', notes, updatedAt: new Date() })
+    await tx.update(recordSets).set({ name: parsed.name, abbreviation: parsed.abbreviation, season: parsed.season, breakPolicy: 'watch', eligibilityRules: ustfcccaRules(parsed.list), notes, updatedAt: new Date() })
       .where(eq(recordSets.id, set.id));
   }
 
