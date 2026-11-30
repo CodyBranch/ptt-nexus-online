@@ -1,5 +1,6 @@
 import { getRecordSets } from './actions';
 import RecordSetsList from './RecordSetsList';
+import UstfcccaImport from './UstfcccaImport';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,8 @@ export default async function RecordsPage() {
           + New Record Set
         </a>
       </div>
+
+      <UstfcccaImport />
 
       <RecordSetsList recordSets={recordSets} />
     </div>

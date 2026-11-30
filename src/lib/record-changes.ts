@@ -56,7 +56,7 @@ export type ChangeKind = 'created' | 'broken' | 'edited' | 'deleted' | 'reverted
 export interface ChangeMeta {
   changedBy: string;
   desktopKeyId?: string | null;
-  source: 'desktop_sync' | 'manual_edit' | 'revert' | 'course_carry';
+  source: 'desktop_sync' | 'manual_edit' | 'revert' | 'course_carry' | 'ustfccca_import';
   meetName?: string | null;
   meetId?: string | null;
   meetDate?: string | null;
