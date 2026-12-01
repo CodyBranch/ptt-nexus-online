@@ -21,6 +21,8 @@ interface RelayEvent {
   legs?: number;
   scheduledTime?: string;
   deadlineMinutes?: number;
+  /** Coaches can no longer change it: the event has started (src/lib/relay-lock.ts). */
+  locked?: boolean;
 }
 
 interface LegEntry {
@@ -86,20 +88,21 @@ function slotsToPayload(slots: Slot[], rosterMap: Map<string, Athlete>): LegEntr
     });
 }
 
+/** Lineups lock when the event starts; the scheduled time is when that is expected. */
 function deadlineISO(event: RelayEvent): string | null {
-  if (!event.scheduledTime) return null;
-  return new Date(new Date(event.scheduledTime).getTime() - (event.deadlineMinutes ?? 30) * 60_000).toISOString();
+  return event.scheduledTime ?? null;
 }
 
 function fmtCountdown(ms: number): string {
-  if (ms <= 0) return 'Deadline passed';
+  // Past the scheduled time but not started (running late): still open.
+  if (ms <= 0) return 'Open until the event starts';
   const s = Math.floor(ms / 1000);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
-  if (h > 0) return `${h}h ${m}m until deadline`;
-  if (m > 0) return `${m}m ${sec}s until deadline`;
-  return `${sec}s until deadline`;
+  if (h > 0) return `${h}h ${m}m until scheduled start`;
+  if (m > 0) return `${m}m ${sec}s until scheduled start`;
+  return `${sec}s until scheduled start`;
 }
 
 /**
@@ -401,6 +404,12 @@ function EventCard({
 }) {
   const [slots, setSlots] = useState<Slot[]>(() => stateToSlots(initialState.legs));
   const [finalized, setFinalized] = useState(!!initialState.finalizedAt);
+  // A finalized lineup reopened by the coach (until the event starts).
+  const [editing, setEditing] = useState(false);
+  // The server said the event started while this page was open.
+  const [lockedHere, setLockedHere] = useState(false);
+  const locked = !!event.locked || lockedHere;
+  const readOnly = locked || (finalized && !editing);
   const [pickerOpen, setPickerOpen] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -418,7 +427,6 @@ function EventCard({
 
   // Deadline countdown
   const countdownMs = useCountdown(deadlineISO(event));
-  const pastDeadline = countdownMs !== null && countdownMs <= 0;
 
   // Gender-filtered roster for the picker
   const filteredRoster = filterRosterForEvent(roster, event);
@@ -428,7 +436,7 @@ function EventCard({
 
   // ── Pointer drag reorder ──
   const handlePointerDown = (e: React.PointerEvent, idx: number) => {
-    if (!slots[idx].athleteId || finalized) return;
+    if (!slots[idx].athleteId || readOnly) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const row = rowRefs.current[idx];
@@ -512,12 +520,13 @@ function EventCard({
         }),
       });
       if (!res.ok) {
-        const d = await res.json().catch(() => ({})) as { error?: string };
+        const d = await res.json().catch(() => ({})) as { error?: string; locked?: boolean };
+        if (res.status === 423 || d.locked) setLockedHere(true);
         throw new Error(d.error ?? `Error ${res.status}`);
       }
       setDirty(false);
       setSaveStatus('saved');
-      if (finalize) setFinalized(true);
+      if (finalize) { setFinalized(true); setEditing(false); }
       onSaved(finalize ? new Date().toISOString() : null, legs);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -558,8 +567,10 @@ function EventCard({
                 FINALIZED
               </span>
             )}
-            {deadlineISO(event) && countdownMs !== null && (
-              <span className={`text-[11px] ${pastDeadline ? 'text-red-400' : countdownMs < 10 * 60_000 ? 'text-amber-400' : 'text-gray-500'}`}>
+            {locked ? (
+              <span className="text-[11px] text-red-400">🔒 Event started</span>
+            ) : deadlineISO(event) && countdownMs !== null && (
+              <span className={`text-[11px] ${countdownMs > 0 && countdownMs < 10 * 60_000 ? 'text-amber-400' : 'text-gray-500'}`}>
                 ⏱ {fmtCountdown(countdownMs)}
               </span>
             )}
@@ -585,7 +596,7 @@ function EventCard({
                 isFloating={false}
                 floatY={0}
                 rowTranslate={getRowTranslate(i)}
-                finalized={finalized}
+                finalized={readOnly}
                 rosterMap={rosterMap}
                 assignedIds={assignedIds}
                 roster={filteredRoster}
@@ -618,7 +629,7 @@ function EventCard({
                   isFloating={false}
                   floatY={0}
                   rowTranslate={getRowTranslate(globalIdx)}
-                  finalized={finalized}
+                  finalized={readOnly}
                   rosterMap={rosterMap}
                   assignedIds={assignedIds}
                   roster={filteredRoster}
@@ -640,7 +651,47 @@ function EventCard({
         )}
 
         {/* Actions */}
-        {!finalized ? (
+        {locked ? (
+          <div className="flex items-center gap-2 py-2 px-3 bg-red-900/20 border border-red-600/20 rounded-lg">
+            <span className="text-sm">🔒</span>
+            <p className="text-xs text-red-300">
+              {finalized ? 'This event has started, so your finalized lineup is locked.' : 'This event has started, so lineups are locked. This lineup was not finalized.'}
+              {' '}Contact the meet director to make a change.
+            </p>
+          </div>
+        ) : finalized && !editing ? (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 py-2 px-3 bg-emerald-900/20 border border-emerald-600/20 rounded-lg">
+              <svg className="w-4 h-4 text-emerald-400 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd"/>
+              </svg>
+              <p className="text-xs text-emerald-300">Lineup finalized. You can change it until the event starts.</p>
+            </div>
+            <button
+              onClick={() => { setEditing(true); setSaveStatus('idle'); }}
+              className="w-full py-2.5 rounded-lg text-sm font-semibold border border-gray-600 bg-gray-800 hover:bg-gray-700 text-gray-200 transition-colors"
+            >
+              Edit lineup
+            </button>
+          </div>
+        ) : editing ? (
+          <div className="flex gap-2 pt-1">
+            <button
+              onClick={() => { setSlots(stateToSlots(initialState.legs)); setEditing(false); setDirty(false); setSaveStatus('idle'); setErrorMsg(null); }}
+              disabled={saving}
+              className="flex-1 py-2.5 rounded-lg text-sm font-semibold border border-gray-600 bg-gray-800 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed text-gray-200 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => submit(true)}
+              disabled={saving || !dirty || filledRunners === 0}
+              className="flex-1 py-2.5 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
+            >
+              {saving ? 'Saving…' : 'Update lineup ✓'}
+            </button>
+          </div>
+        ) : (
           <div className="flex gap-2 pt-1">
             <button
               onClick={() => submit(false)}
@@ -653,21 +704,14 @@ function EventCard({
               onClick={() => {
                 const label = teamLetter !== 'A' ? `${event.name} (${teamLetter}-team)` : event.name;
                 if (window.confirm(
-                  `Finalize your ${label} lineup?\n\nThis locks your entry. Contact the meet director to make any changes after finalizing.`
+                  `Finalize your ${label} lineup?\n\nThe meet director receives it. You can still change it until the event starts.`
                 )) submit(true);
               }}
               disabled={saving || filledRunners === 0}
               className="flex-1 py-2.5 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
             >
-              Finalize & Lock ✓
+              Finalize ✓
             </button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 py-2 px-3 bg-emerald-900/20 border border-emerald-600/20 rounded-lg">
-            <svg className="w-4 h-4 text-emerald-400 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-              <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd"/>
-            </svg>
-            <p className="text-xs text-emerald-300">Entry finalized — contact your meet director to make changes.</p>
           </div>
         )}
       </div>
@@ -720,7 +764,8 @@ function EventSummaryCard({
 }) {
   const iso = deadlineISO(event);
   const msLeft = iso ? new Date(iso).getTime() - now : null;
-  const pastDeadline = msLeft !== null && msLeft <= 0;
+  const locked = !!event.locked;
+
 
   const isFinalized = !!status?.finalizedAt;
   const isSaved = !!status?.saved && !isFinalized;
@@ -757,13 +802,13 @@ function EventSummaryCard({
               )}
               {statusLabel}
             </span>
-            {msLeft !== null && !pastDeadline && !isFinalized && (
-              <span className={`text-[11px] ${msLeft < 10 * 60_000 ? 'text-amber-400' : 'text-gray-600'}`}>
+            {msLeft !== null && !locked && (
+              <span className={`text-[11px] ${msLeft > 0 && msLeft < 10 * 60_000 ? 'text-amber-400' : 'text-gray-600'}`}>
                 ⏱ {fmtCountdown(msLeft)}
               </span>
             )}
-            {pastDeadline && !isFinalized && (
-              <span className="text-[11px] text-red-400">⏱ Deadline passed</span>
+            {locked && (
+              <span className="text-[11px] text-red-400">🔒 Event started</span>
             )}
           </div>
         </div>
@@ -816,6 +861,18 @@ export default function CoachRelayPage() {
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
+  }, [meetToken, teamToken]);
+
+  // Every 30 s, pick up which events have started (locks), without touching
+  // what the coach is editing.
+  useEffect(() => {
+    const id = setInterval(() => {
+      fetch(`/api/relay/${meetToken}/${teamToken}`)
+        .then(r => r.ok ? r.json() as Promise<SessionData> : null)
+        .then(data => { if (data) setSession(prev => prev ? { ...prev, events: data.events } : prev); })
+        .catch(() => { /* try again next time */ });
+    }, 30_000);
+    return () => clearInterval(id);
   }, [meetToken, teamToken]);
 
   // Called by EventCard after each save/finalize

@@ -88,13 +88,21 @@ export async function POST(
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
-    // 1. Update session metadata + events list
+    // 1. Update session metadata + events list. An event the desk has
+    // already marked started stays started (the desk's payload doesn't
+    // carry it).
+    const startedAt = new Map(
+      (JSON.parse(session.eventsJson) as Array<{ id: string; startedAt?: string | null }>)
+        .filter((e) => e.startedAt)
+        .map((e) => [e.id, e.startedAt as string]),
+    );
     await db
       .update(meetRelaySessions)
       .set({
         meetName,
         meetDate: meetDate ?? null,
-        eventsJson: JSON.stringify(events),
+        eventsJson: JSON.stringify(events.map((e) => (startedAt.has(e.id) ? { ...e, startedAt: startedAt.get(e.id) } : e))),
+        deskSeenAt: new Date(),
       })
       .where(eq(meetRelaySessions.id, session.id));
 

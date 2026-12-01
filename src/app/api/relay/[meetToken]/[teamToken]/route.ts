@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { meetRelaySessions, teamRelayAccess, relayOnlineEntries } from '@/db/schema';
 import { eq, and } from 'drizzle-orm';
+import { relayEventLock } from '@/lib/relay-lock';
 
 // ── GET /api/relay/[meetToken]/[teamToken] ──────────────────────────────────
 // Coach page fetches session info, their team's roster, the relay events, and
@@ -62,7 +63,13 @@ export async function GET(
     }
 
     // Filter events using enteredTeamsJson (preferred) or enteredEventsJson (legacy)
-    const allEvents = JSON.parse(session.eventsJson) as Array<{ id: string }>;
+    // Each event says whether coaches can still change it (src/lib/relay-lock.ts).
+    const now = new Date();
+    const allEvents = (JSON.parse(session.eventsJson) as Array<{ id: string; scheduledTime?: string; startedAt?: string | null }>)
+      .map((e) => {
+        const lock = relayEventLock(e, session.deskSeenAt ?? null, now);
+        return { ...e, locked: lock.locked, lockReason: lock.reason };
+      });
 
     let events: typeof allEvents;
     if (teamAccess.enteredTeamsJson) {

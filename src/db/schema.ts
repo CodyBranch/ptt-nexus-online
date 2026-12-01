@@ -435,8 +435,13 @@ export const meetRelaySessions = pgTable('meet_relay_sessions', {
   meetName: text('meet_name').notNull(),
   meetDate: text('meet_date'), // ISO date string e.g. "2026-04-26"
 
-  // JSON array: [{id, name, gender, distance, legs}]
+  // JSON array: [{id, name, gender, distance, legs, scheduledTime, startedAt?}]
+  // startedAt is set by the desk when the event starts (locks coach edits).
   eventsJson: text('events_json').notNull().default('[]'),
+
+  // When the meet desk last checked in (status poll, or marking an event
+  // started). See src/lib/relay-lock.ts.
+  deskSeenAt: timestamp('desk_seen_at', { withTimezone: true }),
 
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 }, (table) => [

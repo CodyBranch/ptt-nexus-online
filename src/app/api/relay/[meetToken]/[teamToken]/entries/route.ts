@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { meetRelaySessions, teamRelayAccess, relayOnlineEntries } from '@/db/schema';
 import { eq, and } from 'drizzle-orm';
+import { relayEventLock, RELAY_LOCKED_MESSAGE } from '@/lib/relay-lock';
 
 interface LegPayload {
   leg: number;
@@ -13,6 +14,9 @@ interface LegPayload {
 // ── POST /api/relay/[meetToken]/[teamToken]/entries ─────────────────────────
 // Coach submits (or updates) their relay legs for one event + team letter.
 // Upserts: if a row exists for (teamAccessId, eventId, teamLetter), update it; else insert.
+// A finalized lineup can be changed until the event starts; the change is
+// finalized again (finalizedAt = now) so the desk picks it up. Once the event
+// has started, every change is refused (423).
 
 export async function POST(
   request: NextRequest,
@@ -87,8 +91,13 @@ export async function POST(
     }
 
     // Determine event name from session events if not provided
-    const events = JSON.parse(session.eventsJson) as { id: string; name: string }[];
-    const resolvedEventName = eventName ?? events.find((e) => e.id === eventId)?.name ?? eventId;
+    const events = JSON.parse(session.eventsJson) as Array<{ id: string; name: string; scheduledTime?: string; startedAt?: string | null }>;
+    const sessionEvent = events.find((e) => e.id === eventId);
+    const resolvedEventName = eventName ?? sessionEvent?.name ?? eventId;
+
+    if (sessionEvent && relayEventLock(sessionEvent, session.deskSeenAt ?? null).locked) {
+      return NextResponse.json({ error: RELAY_LOCKED_MESSAGE, locked: true }, { status: 423 });
+    }
 
     // Check for existing entry to decide insert vs. update
     const [existing] = await db
@@ -104,7 +113,9 @@ export async function POST(
       .limit(1);
 
     const now = new Date();
-    const finalizedAt = finalized ? now : undefined;
+    // Changing a lineup that was already finalized finalizes it again, so the
+    // desk sees a newer finalizedAt and applies the change.
+    const finalizedAt = finalized || existing?.finalizedAt ? now : undefined;
 
     if (existing) {
       await db

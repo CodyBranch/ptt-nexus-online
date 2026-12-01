@@ -33,6 +33,10 @@ export async function GET(
       return NextResponse.json({ error: 'Meet session not found' }, { status: 404 });
     }
 
+    // The desk polls this every 30 s: while it does, only the desk's "event
+    // started" locks a lineup, not the scheduled time (src/lib/relay-lock.ts).
+    await db.update(meetRelaySessions).set({ deskSeenAt: new Date() }).where(eq(meetRelaySessions.id, session.id));
+
     // Fetch all team access rows (we need teamId + teamName)
     const teams = await db
       .select()
