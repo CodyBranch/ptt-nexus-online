@@ -78,6 +78,7 @@ const EVENTS: Record<string, { code: string; spec?: { M: string; F: string } }> 
   '400 Meters': { code: '400m' },
   '500 Meters': { code: '500m' },
   '600 Meters': { code: '600m' },
+  '600 Yards': { code: '600y' },
   '800 Meters': { code: '800m' },
   '1000 Meters': { code: '1000m' },
   '1500 Meters': { code: '1500m' },

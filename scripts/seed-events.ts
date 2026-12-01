@@ -62,6 +62,7 @@ const EVENTS: CatalogEvent[] = [
   { id: "300m", name: "300 Meters", shortName: "300m", eventType: "track_sprint", category: "RUN", indRel: "I", distance: 300, units: "M", venueFilter: "indoor", sortOrder: 870 },
   { id: "500m", name: "500 Meters", shortName: "500m", eventType: "track_middle", category: "RUN", indRel: "I", distance: 500, units: "M", venueFilter: "indoor", sortOrder: 850 },
   { id: "600m", name: "600 Meters", shortName: "600m", eventType: "track_middle", category: "RUN", indRel: "I", distance: 600, units: "M", venueFilter: "indoor", sortOrder: 870 },
+  { id: "600y", name: "600 Yards", shortName: "600y", eventType: "track_middle", category: "RUN", indRel: "I", distance: 549, units: "E", venueFilter: "indoor", sortOrder: 872 },
   { id: "1000m", name: "1000 Meters", shortName: "1000m", eventType: "track_middle", category: "RUN", indRel: "I", distance: 1000, units: "M", venueFilter: "indoor", sortOrder: 870 },
   { id: "2000m", name: "2000 Meters", shortName: "2000m", eventType: "track_distance", category: "RUN", indRel: "I", distance: 2000, units: "M", venueFilter: "indoor", sortOrder: 1200 },
   { id: "2Mile", name: "2 Mile", shortName: "2 Mile", eventType: "track_distance", category: "RUN", indRel: "I", distance: 3218, units: "E", venueFilter: "indoor", sortOrder: 1015 },
