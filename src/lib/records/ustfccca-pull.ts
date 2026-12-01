@@ -16,7 +16,7 @@ import { createHash } from 'crypto';
 import { desc, eq } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { recordPulls, type RecordPullList } from '@/db/schema';
-import { USTFCCCA_API, USTFCCCA_LISTS, USTFCCCA_SUBLIST, type UstfcccaList } from './ustfccca-lists';
+import { USTFCCCA_SERVER_API, USTFCCCA_LISTS, USTFCCCA_SUBLIST, type UstfcccaList } from './ustfccca-lists';
 import { parseUstfcccaList, importUstfcccaList } from './ustfccca';
 
 const USER_AGENT = 'PTT-Nexus-Online/1.0 (+https://primetime-nexus.com; records sync)';
@@ -27,14 +27,8 @@ export interface RecordPullOutcome {
   error?: string;
 }
 
-/**
- * Where server calls go. Their Cloudflare puts a browser check in front of
- * www.ustfccca.org for anything that is not a browser or curl, Node's fetch
- * included; for the rankings feed the USTFCCCA added a rule letting server
- * calls through on web4.ustfccca.org. Once they do the same for the records
- * API, USTFCCCA_RECORDS_API names that address (no trailing slash).
- */
-const apiBase = () => process.env.USTFCCCA_RECORDS_API?.replace(/\/+$/, '') || USTFCCCA_API;
+/** Where server calls go: web4 (see USTFCCCA_SERVER_API); USTFCCCA_RECORDS_API overrides it (no trailing slash). */
+const apiBase = () => process.env.USTFCCCA_RECORDS_API?.replace(/\/+$/, '') || USTFCCCA_SERVER_API;
 
 /** One list, as JSON. Throws with something a person can read. */
 export async function fetchUstfcccaList(list: number, sublist: number, signal?: AbortSignal): Promise<unknown> {

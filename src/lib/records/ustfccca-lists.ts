@@ -47,6 +47,16 @@ export const USTFCCCA_LISTS: UstfcccaList[] = [
 
 export const USTFCCCA_API = 'https://www.ustfccca.org/iz/records-lists/api/v1';
 
+/**
+ * Where our server reads the lists: web4, the host where the USTFCCCA lets
+ * server calls through for the rankings feed. www.ustfccca.org answers
+ * Node's fetch (and so Vercel) with a Cloudflare browser check. As of
+ * 2026-11-30 their web4 rule covers the rankings path only: the records
+ * API on web4 is challenged too (a first request or two got through, then
+ * 403 every time), so the pull waits on the USTFCCCA extending the rule.
+ */
+export const USTFCCCA_SERVER_API = 'https://web4.ustfccca.org/iz/records-lists/api/v1';
+
 export const ustfcccaListUrl = (list: number, sublist: number = USTFCCCA_SUBLIST) =>
   `${USTFCCCA_API}/atb-lists/${list}/records?sublist=${sublist}`;
 
