@@ -503,8 +503,14 @@ export const relayOnlineEntries = pgTable('relay_online_entries', {
   submittedAt: timestamp('submitted_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 
-  // Set when the coach clicks "Finalize & Lock" — signals entry is confirmed
+  // Set when the coach marks the lineup final ("I'm done"). Saved lineups go
+  // to the meet either way; this is only the coach's signal.
   finalizedAt: timestamp('finalized_at', { withTimezone: true }),
+
+  // Set when the clerk confirmed the legs at check-in on the meet desk: the
+  // lineup is then the desk's, and coaches can no longer change it. Cleared
+  // if the check-in is undone. See src/lib/relay-lock.ts.
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
 
   // True when this entry was seeded by a Nexus publish/update and the coach
   // has NOT yet made any changes. Set to false the moment the coach saves.

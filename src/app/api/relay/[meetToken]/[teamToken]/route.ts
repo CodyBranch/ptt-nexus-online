@@ -48,10 +48,13 @@ export async function GET(
       .from(relayOnlineEntries)
       .where(eq(relayOnlineEntries.teamAccessId, teamAccess.id));
 
-    // Nested: existingEntries[eventId][teamLetter] = { legs, finalizedAt }
+    // Nested: existingEntries[eventId][teamLetter] = { legs, finalizedAt, confirmedAt }
     const existingEntries: Record<string, Record<string, {
       legs: Array<{ leg: number; athleteId: string; firstName: string; lastName: string }>;
       finalizedAt: string | null;
+      confirmedAt: string | null;
+      /** The coach has saved it (false: the desk's pre-filled lineup). */
+      coachSaved: boolean;
     }>> = {};
 
     for (const e of entries) {
@@ -59,6 +62,8 @@ export async function GET(
       existingEntries[e.eventId][e.teamLetter] = {
         legs: JSON.parse(e.legsJson) as Array<{ leg: number; athleteId: string; firstName: string; lastName: string }>,
         finalizedAt: e.finalizedAt?.toISOString() ?? null,
+        confirmedAt: e.confirmedAt?.toISOString() ?? null,
+        coachSaved: !e.seededByDesktop,
       };
     }
 

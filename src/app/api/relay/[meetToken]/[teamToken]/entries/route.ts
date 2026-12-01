@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { meetRelaySessions, teamRelayAccess, relayOnlineEntries } from '@/db/schema';
 import { eq, and } from 'drizzle-orm';
-import { relayEventLock, RELAY_LOCKED_MESSAGE } from '@/lib/relay-lock';
+import { relayEventLock, RELAY_LOCKED_MESSAGE, RELAY_CONFIRMED_MESSAGE } from '@/lib/relay-lock';
 
 interface LegPayload {
   leg: number;
@@ -14,9 +14,10 @@ interface LegPayload {
 // ── POST /api/relay/[meetToken]/[teamToken]/entries ─────────────────────────
 // Coach submits (or updates) their relay legs for one event + team letter.
 // Upserts: if a row exists for (teamAccessId, eventId, teamLetter), update it; else insert.
-// A finalized lineup can be changed until the event starts; the change is
-// finalized again (finalizedAt = now) so the desk picks it up. Once the event
-// has started, every change is refused (423).
+// Every save goes to the meet: the desk pulls lineups the coach has saved,
+// finalized or not. `finalized` is only the coach saying "done" (a later save
+// keeps it). Refused (423) once the event has started, or once the clerk has
+// confirmed this team's legs at check-in.
 
 export async function POST(
   request: NextRequest,
@@ -112,9 +113,12 @@ export async function POST(
       )
       .limit(1);
 
+    if (existing?.confirmedAt) {
+      return NextResponse.json({ error: RELAY_CONFIRMED_MESSAGE, locked: true, confirmed: true }, { status: 423 });
+    }
+
     const now = new Date();
-    // Changing a lineup that was already finalized finalizes it again, so the
-    // desk sees a newer finalizedAt and applies the change.
+    // Marked final now, or kept final from before. The desk goes by updatedAt.
     const finalizedAt = finalized || existing?.finalizedAt ? now : undefined;
 
     if (existing) {

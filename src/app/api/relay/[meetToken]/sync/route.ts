@@ -62,6 +62,8 @@ export async function GET(
         legs: unknown;
         updatedAt: Date | null;
         finalizedAt: string | null;
+        coachSaved: boolean;
+        confirmedAt: string | null;
       }>;
     }>();
 
@@ -78,6 +80,8 @@ export async function GET(
         legs: JSON.parse(entry.legsJson),
         updatedAt: entry.updatedAt,
         finalizedAt: entry.finalizedAt?.toISOString() ?? null,
+        coachSaved: !entry.seededByDesktop,
+        confirmedAt: entry.confirmedAt?.toISOString() ?? null,
       });
     }
 

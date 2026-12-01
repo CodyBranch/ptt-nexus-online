@@ -10,6 +10,10 @@
  * it does, a meet running behind or a weather delay never locks a lineup
  * early. If the desk has not been heard from for DESK_QUIET_MS and the
  * scheduled time has passed, the event locks.
+ *
+ * One team's lineup also locks when the clerk confirms its legs at check-in
+ * (relay_online_entries.confirmed_at, set by the desk); the rest of the event
+ * stays open.
  */
 
 export const DESK_QUIET_MS = 10 * 60_000;
@@ -38,3 +42,4 @@ export function relayEventLock(
 }
 
 export const RELAY_LOCKED_MESSAGE = 'This event has started, so the lineup is locked. Contact the meet director to make a change.';
+export const RELAY_CONFIRMED_MESSAGE = 'This lineup was confirmed at check-in, so it is locked. Contact the meet director to make a change.';

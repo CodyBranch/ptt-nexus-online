@@ -55,6 +55,8 @@ export async function GET(
         submittedAt: relayOnlineEntries.submittedAt,
         updatedAt: relayOnlineEntries.updatedAt,
         finalizedAt: relayOnlineEntries.finalizedAt,
+        confirmedAt: relayOnlineEntries.confirmedAt,
+        seededByDesktop: relayOnlineEntries.seededByDesktop,
       })
       .from(relayOnlineEntries)
       .where(eq(relayOnlineEntries.meetSessionId, session.id));
@@ -69,6 +71,8 @@ export async function GET(
         teamLetter: string;
         submittedAt: string | null;
         finalizedAt: string | null;
+        coachSaved: boolean;
+        confirmedAt: string | null;
       }>;
     }>();
 
@@ -87,6 +91,9 @@ export async function GET(
         teamLetter: entry.teamLetter,
         submittedAt: entry.updatedAt?.toISOString() ?? entry.submittedAt?.toISOString() ?? null,
         finalizedAt: entry.finalizedAt?.toISOString() ?? null,
+        // The coach has saved this lineup (not the desk's pre-filled copy).
+        coachSaved: !entry.seededByDesktop,
+        confirmedAt: entry.confirmedAt?.toISOString() ?? null,
       });
     }
 
