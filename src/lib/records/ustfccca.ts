@@ -1,34 +1,31 @@
 /**
  * USTFCCCA all-time records lists (Collegiate, NCAA DI / DII / DIII, NAIA,
- * NJCAA) into watch-only record sets.
+ * NJCAA, indoor and outdoor) into watch-only record sets.
  *
- * The lists are published as JSON at
- *   https://www.ustfccca.org/iz/records-lists/api/v1/atb-lists/{list}/records?sublist={n}
- * but that address answers only a browser (a bot check), so for now an admin
- * saves each list from the browser and uploads it on the Records page. The
- * same import will run from a scheduled pull once the USTFCCCA gives us
- * access; only the fetching changes.
+ * The lists come from the USTFCCCA's public records API (ustfccca-pull.ts,
+ * daily and on "Pull now"); this file reads a list and makes its set say
+ * what the list says.
  *
- * One record set per list, found again by the list and sublist it came from
- * (kept in its notes), so an upload updates the set rather than making a
- * second. A watch set: desks pull it and never write to it. Every change is a
- * record_history row like any other, so an upload can be put back.
+ * One record set per list, found again by the list it came from (kept in its
+ * notes), so a pull updates the set rather than making a second. A watch
+ * set: desks pull it and never write to it. Every change is a record_history
+ * row like any other, so a pull can be put back.
  *
  * Shown anywhere, these are the USTFCCCA's records lists and are attributed
  * to them.
  */
 
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import { recordSets, records } from '@/db/schema';
 import {
   validateFields, findByKey, writeRecord, logChange, loadSnapshot, deleteRecordLogged, lowerIsBetter,
   type RecordFields, type RecordSnapshot, type ChangeMeta,
 } from '@/lib/record-changes';
 
-export const USTFCCCA_ATTRIBUTION = 'USTFCCCA Records Lists';
+export const USTFCCCA_ATTRIBUTION = 'USTFCCCA Records & Lists';
 
-export { USTFCCCA_LISTS, ustfcccaListUrl } from './ustfccca-lists';
-import { ustfcccaListUrl } from './ustfccca-lists';
+export { USTFCCCA_LISTS, USTFCCCA_SUBLIST, ustfcccaListUrl } from './ustfccca-lists';
+import { USTFCCCA_LISTS, ustfcccaListUrl } from './ustfccca-lists';
 
 // ── As the USTFCCCA sends it ─────────────────────────────────────────────────
 
@@ -75,6 +72,7 @@ interface RawList {
 const EVENTS: Record<string, { code: string; spec?: { M: string; F: string } }> = {
   '55 Meters': { code: '55m' },
   '60 Meters': { code: '60m' },
+  '100 Meters': { code: '100m' },
   '200 Meters': { code: '200m' },
   '300 Meters': { code: '300m' },
   '400 Meters': { code: '400m' },
@@ -90,13 +88,20 @@ const EVENTS: Record<string, { code: string; spec?: { M: string; F: string } }> 
   '3200 Meters': { code: '3200m' },
   'Two Miles': { code: '2Mile' },
   '5000 Meters': { code: '5000m' },
+  '10,000 Meters': { code: '10000m' },
+  'Steeplechase': { code: '3000mSC', spec: { M: '36in', F: '30in' } },
   '55 Meter Hurdles': { code: '55mH', spec: { M: '42in', F: '33in' } },
   '60 Meter Hurdles': { code: '60mH', spec: { M: '42in', F: '33in' } },
+  '100 Meter Hurdles': { code: '100mH', spec: { M: '33in', F: '33in' } },
+  '110 Meter Hurdles': { code: '110mH', spec: { M: '42in', F: '42in' } },
+  '400 Meter Hurdles': { code: '400mH', spec: { M: '36in', F: '30in' } },
+  '4x100 Relay': { code: '4x100' },
   '4x200 Relay': { code: '4x200' },
   '4x400 Relay': { code: '4x400' },
   '4x800 Relay': { code: '4x800' },
   'Distance Medley Relay': { code: 'DMR' },
   'Sprint Medley Relay': { code: 'SMR' },
+  '4xMile Relay': { code: '4xMile' },
   'High Jump': { code: 'HJ' },
   'Pole Vault': { code: 'PV' },
   'Long Jump': { code: 'LJ' },
@@ -104,8 +109,11 @@ const EVENTS: Record<string, { code: string; spec?: { M: string; F: string } }> 
   'Shot Put': { code: 'SP', spec: { M: '16lb', F: '4kg' } },
   'Weight Throw': { code: 'WT', spec: { M: '35lb', F: '20lb' } },
   'Discus': { code: 'DT', spec: { M: '2kg', F: '1kg' } },
+  'Hammer': { code: 'HT', spec: { M: '16lb', F: '4kg' } },
+  'Javelin': { code: 'JT', spec: { M: '800g', F: '600g' } },
   'Pentathlon': { code: 'Pen' },
   'Heptathlon': { code: 'Hep' },
+  'Decathlon': { code: 'Dec' },
   '3000m Race Walk': { code: '3000mRW' },
 };
 
@@ -127,10 +135,25 @@ export interface ParsedList {
   skipped: Array<{ label: string; reason: string }>;
 }
 
-const FIELD = new Set(['HJ', 'PV', 'LJ', 'TJ', 'SP', 'WT', 'DT']);
-const COMBINED = new Set(['Pen', 'Hep']);
+const FIELD = new Set(['HJ', 'PV', 'LJ', 'TJ', 'SP', 'WT', 'DT', 'HT', 'JT']);
+const COMBINED = new Set(['Pen', 'Hep', 'Dec']);
 
-/** A wind reading, or null: blank, or a stray character (some rows send ""). */
+/**
+ * A relay's runners, names only: the lists write some with class and split
+ * ("Zach Shinnick (FR) 46.24, ...", "Kirk Douglas (1:49.90), ..."), most without.
+ * A nickname in brackets is kept ("Abbigail (Abbi) Hutchinson").
+ */
+export function relayRunners(raw: string | null | undefined): string | null {
+  const names = String(raw ?? '').split(',').map((n) => n
+    .replace(/\s+\(?\d{1,2}(:\d{2})?\.\d{1,2}h?\)?\s*$/i, '')
+    .replace(/\s*\((FR|SO|JR|SR|GR|RS|5Y|[1-5]Y)\)/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()).filter(Boolean);
+  return names.length ? names.join(', ') : null;
+}
+
+/** A wind reading, or null: blank, or a stray character (some rows send "
+"). */
 function windOf(w: string | number | null | undefined): number | null {
   if (typeof w === 'number') return Number.isFinite(w) ? Math.round(w * 10) / 10 : null;
   const t = String(w ?? '').trim();
@@ -138,11 +161,11 @@ function windOf(w: string | number | null | undefined): number | null {
   return Math.round(Number(t) * 10) / 10;
 }
 
-/** A records list as uploaded (the page saved from the browser), checked and read into rows. */
+/** A records list as the API answers it, checked and read into rows. */
 export function parseUstfcccaList(input: unknown): ParsedList {
   const j = input as Partial<RawList> | null;
   if (!j || typeof j !== 'object' || !Array.isArray(j.records) || typeof j.list_pk !== 'number' || !j.group_name) {
-    throw new Error('That is not a USTFCCCA records list (no list, group or records in it). Save the list\'s page as it opens in the browser.');
+    throw new Error('That is not a USTFCCCA records list (no list, group or records in it)');
   }
   if (j.status && j.status !== 'success') throw new Error(`The list says "${j.status}", not success`);
   const sport = String(j.sport_name ?? '');
@@ -158,13 +181,15 @@ export function parseUstfcccaList(input: unknown): ParsedList {
     const raw = Number(r.raw_mark);
     if (!Number.isFinite(raw) || raw <= 0) { skipped.push({ label, reason: `no mark ("${r.mark}")` }); continue; }
     const relay = r.indiv_relay_team !== 'I';
+    const combined = COMBINED.has(ev.code);
     const mark = FIELD.has(ev.code) ? `${raw.toFixed(2)}m`
-      : COMBINED.has(ev.code) ? String(Math.round(raw))
+      : combined ? String(Math.round(raw))
         : String(r.mark ?? '').replace(/h$/i, '').trim() || String(raw);
     const notes = [
-      relay && r.athlete_name ? r.athlete_name : null,
+      relay ? relayRunners(r.athlete_name) : null,
       r.is_enroute ? 'en route' : null,
       r.is_oversized ? 'oversized track' : null,
+      r.is_windaided ? 'wind-aided' : null,
     ].filter(Boolean).join(' · ') || null;
     rows.push({
       label,
@@ -180,8 +205,9 @@ export function parseUstfcccaList(input: unknown): ParsedList {
         meetName: r.meet_name ?? null,
         recordDate: r.perf_date && /^\d{4}-\d{2}-\d{2}$/.test(r.perf_date) ? r.perf_date : null,
         location: r.meet_location ?? null,
-        // Indoors there is no wind to keep (their indoor rows carry "0" or blanks).
-        wind: season === 'outdoor' ? windOf(r.wind) : null,
+        // Indoors there is no wind to keep (their indoor rows carry "0" or
+        // blanks); a combined event's score has none of its own.
+        wind: season === 'outdoor' && !combined ? windOf(r.wind) : null,
         autoTimed: !r.is_handtimed,
         altitudeAdjusted: !!r.is_altitude,
         notes,
@@ -206,6 +232,8 @@ export function parseUstfcccaList(input: unknown): ParsedList {
 
 /** The notes marker that finds a list's set again. */
 const marker = (list: number, sublist: number) => `[ustfccca:${list}/${sublist}]`;
+/** Any sublist of the list: a set loaded from another sublist is the same set. */
+const listMarker = (list: number) => `[ustfccca:${list}/`;
 
 export interface ImportOutcome {
   setId: string;
@@ -243,16 +271,30 @@ function same(a: RecordSnapshot, f: RecordFields): boolean {
  * to a school in that division (the desk's teams.college_division).
  */
 export function ustfcccaRules(list: number): Array<{ type: string; value: string | boolean }> {
-  const div: Record<number, string> = { 33: 'ncaa_d1', 8: 'ncaa_d2', 9: 'ncaa_d3', 86: 'naia', 10: 'njcaa' };
-  return div[list] ? [{ type: 'college_division', value: div[list] }] : [{ type: 'is_collegiate', value: true }];
+  const div = USTFCCCA_LISTS.find((l) => l.list === list)?.division;
+  return div ? [{ type: 'college_division', value: div }] : [{ type: 'is_collegiate', value: true }];
 }
+
+/**
+ * A list that comes back with fewer than half the records its set has is
+ * not applied: an answer cut short would otherwise delete the rest. Records
+ * leave a list one or two at a time.
+ */
+const SHRINK_GUARD_MIN = 10;
 
 export async function importUstfcccaList(tx: Tx, parsed: ParsedList, changedBy: string): Promise<ImportOutcome> {
   const meta: ChangeMeta = { changedBy, source: 'ustfccca_import' };
   const mark = marker(parsed.list, parsed.sublist);
   const notes = `${USTFCCCA_ATTRIBUTION}: ${parsed.sublistLabel || 'list'} ${mark} ${ustfcccaListUrl(parsed.list, parsed.sublist)}`;
 
-  let [set] = await tx.select().from(recordSets).where(and(like(recordSets.notes, `%${mark}%`), eq(recordSets.isActive, true))).limit(1);
+  let [set] = await tx.select().from(recordSets)
+    .where(and(like(recordSets.notes, `%${listMarker(parsed.list)}%`), eq(recordSets.isActive, true))).limit(1);
+  if (set) {
+    const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(records).where(eq(records.recordSetId, set.id));
+    if (n >= SHRINK_GUARD_MIN && parsed.rows.length < n / 2) {
+      throw new Error(`${parsed.name}: the list came back with ${parsed.rows.length} records and the set has ${n}; not applied`);
+    }
+  }
   let createdSet = false;
   if (!set) {
     [set] = await tx.insert(recordSets).values({

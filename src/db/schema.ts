@@ -386,6 +386,42 @@ export const recordHistory = pgTable('record_history', {
   index('idx_record_history_set').on(table.recordSetId, table.createdAt),
 ]);
 
+/**
+ * Each pull of the USTFCCCA records lists (daily cron, or "Pull now"), the
+ * failures included, so the Records page can say when it last worked and why
+ * it did not. `lists` has one entry per list: what it did and the hash of
+ * what it read, so a list that has not changed is not applied again.
+ */
+export const recordPulls = pgTable('record_pulls', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** 'cron' | 'manual' */
+  trigger: text('trigger').notNull(),
+  /** 'running' | 'ok' | 'partial' | 'failed' */
+  status: text('status').notNull(),
+  lists: jsonb('lists').$type<RecordPullList[]>().default([]),
+  error: text('error'),
+  startedAt: timestamp('started_at', { withTimezone: true }).defaultNow(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+}, (table) => [
+  index('idx_record_pulls_started').on(table.startedAt),
+]);
+
+export interface RecordPullList {
+  list: number;
+  sublist: number;
+  label: string;
+  season: string;
+  /** applied: changes made; unchanged: the same as last time; failed; later: left for the next run (out of time) */
+  status: 'applied' | 'unchanged' | 'failed' | 'later';
+  hash?: string;
+  setId?: string;
+  created?: number;
+  updated?: number;
+  removed?: number;
+  skipped?: Array<{ label: string; reason: string }>;
+  error?: string;
+}
+
 // ═══════════════════════════════════════════════════════════
 // Online Relay Entry — Meet Sessions
 // ═══════════════════════════════════════════════════════════

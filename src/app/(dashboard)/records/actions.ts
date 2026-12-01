@@ -423,32 +423,19 @@ export async function getEventDefinitions(params?: {
 }
 
 // ═══════════════════════════════════════════════════════════
-// USTFCCCA records lists (src/lib/records/ustfccca.ts)
+// USTFCCCA records lists (src/lib/records/ustfccca-pull.ts)
 // ═══════════════════════════════════════════════════════════
 
 /**
- * Upload one or more USTFCCCA records lists (the JSON page saved from the
- * browser). Each becomes, or updates, its watch-only set. One list failing
- * does not stop the others; each is its own transaction.
+ * Pull the USTFCCCA records lists now, as the daily cron does: a list that
+ * has not changed since it was last applied is left alone, and a pull that
+ * runs out of time leaves the rest for the next press. Each list is its own
+ * transaction; one failing does not stop the others.
  */
-export async function importUstfcccaLists(formData: FormData): Promise<Array<{ file: string; ok: boolean; error?: string; outcome?: import('@/lib/records/ustfccca').ImportOutcome }>> {
+export async function pullUstfcccaNow(): Promise<import('@/lib/records/ustfccca-pull').RecordPullOutcome> {
   const session = await requireAdmin();
-  const { parseUstfcccaList, importUstfcccaList } = await import('@/lib/records/ustfccca');
-  const files = formData.getAll('files').filter((f): f is File => typeof f === 'object' && f !== null && 'text' in f);
-  if (!files.length) throw new Error('Choose at least one saved list');
-  const results: Array<{ file: string; ok: boolean; error?: string; outcome?: import('@/lib/records/ustfccca').ImportOutcome }> = [];
-  for (const file of files) {
-    try {
-      if (file.size > 5_000_000) throw new Error('That file is too big to be a records list');
-      let json: unknown;
-      try { json = JSON.parse(await file.text()); } catch { throw new Error('Not JSON: save the list page as it opens (it starts with {"status":"success"...)'); }
-      const parsed = parseUstfcccaList(json);
-      const outcome = await db.transaction((tx) => importUstfcccaList(tx, parsed, session.email ?? 'admin'));
-      results.push({ file: file.name, ok: true, outcome });
-    } catch (err) {
-      results.push({ file: file.name, ok: false, error: err instanceof Error ? err.message : String(err) });
-    }
-  }
+  const { pullUstfcccaRecords } = await import('@/lib/records/ustfccca-pull');
+  const outcome = await pullUstfcccaRecords('manual', { changedBy: session.email ?? 'admin', budgetMs: 50_000 });
   revalidatePath('/records');
-  return results;
+  return outcome;
 }

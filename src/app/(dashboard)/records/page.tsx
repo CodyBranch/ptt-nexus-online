@@ -1,11 +1,14 @@
 import { getRecordSets } from './actions';
 import RecordSetsList from './RecordSetsList';
-import UstfcccaImport from './UstfcccaImport';
+import UstfcccaPull from './UstfcccaPull';
+import { recentRecordPulls } from '@/lib/records/ustfccca-pull';
 
 export const dynamic = 'force-dynamic';
+// "Pull now" runs here as a server action: up to 50 s of pulling (ustfccca-pull.ts).
+export const maxDuration = 60;
 
 export default async function RecordsPage() {
-  const recordSets = await getRecordSets();
+  const [recordSets, pulls] = await Promise.all([getRecordSets(), recentRecordPulls(5)]);
 
   return (
     <div>
@@ -19,7 +22,7 @@ export default async function RecordsPage() {
         </a>
       </div>
 
-      <UstfcccaImport />
+      <UstfcccaPull pulls={JSON.parse(JSON.stringify(pulls))} />
 
       <RecordSetsList recordSets={recordSets} />
     </div>
