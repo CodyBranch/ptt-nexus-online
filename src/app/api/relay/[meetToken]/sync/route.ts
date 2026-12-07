@@ -64,6 +64,7 @@ export async function GET(
         finalizedAt: string | null;
         coachSaved: boolean;
         confirmedAt: string | null;
+        scratchedAt: string | null;
       }>;
     }>();
 
@@ -82,6 +83,7 @@ export async function GET(
         finalizedAt: entry.finalizedAt?.toISOString() ?? null,
         coachSaved: !entry.seededByDesktop,
         confirmedAt: entry.confirmedAt?.toISOString() ?? null,
+        scratchedAt: entry.scratchedAt?.toISOString() ?? null,
       });
     }
 

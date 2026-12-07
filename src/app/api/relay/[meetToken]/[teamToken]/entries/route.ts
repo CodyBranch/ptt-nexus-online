@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db/client';
 import { meetRelaySessions, teamRelayAccess, relayOnlineEntries } from '@/db/schema';
 import { eq, and } from 'drizzle-orm';
-import { relayEventLock, RELAY_LOCKED_MESSAGE, RELAY_CONFIRMED_MESSAGE } from '@/lib/relay-lock';
+import { relayEventLock, RELAY_LOCKED_MESSAGE, RELAY_CONFIRMED_MESSAGE, RELAY_SCRATCHED_MESSAGE } from '@/lib/relay-lock';
 
 interface LegPayload {
   leg: number;
@@ -18,6 +18,11 @@ interface LegPayload {
 // finalized or not. `finalized` is only the coach saying "done" (a later save
 // keeps it). Refused (423) once the event has started, or once the clerk has
 // confirmed this team's legs at check-in.
+//
+// `scratched: true` scratches the relay team (the desk pulls it and scratches
+// the team in the meet); `scratched: false` takes the scratch back. Under the
+// same locks as a lineup. A scratch leaves the lineup as it is (legs are not
+// needed in the request), and a lineup cannot be saved while scratched.
 
 export async function POST(
   request: NextRequest,
@@ -29,15 +34,18 @@ export async function POST(
       eventId: string;
       eventName?: string;
       teamLetter?: string;
-      legs: LegPayload[];
+      legs?: LegPayload[];
       finalized?: boolean;
+      scratched?: boolean;
     };
 
-    const { eventId, eventName, legs, finalized } = body;
+    const { eventId, eventName, finalized } = body;
+    const scratchChange = typeof body.scratched === 'boolean' ? body.scratched : null;
+    const legs: LegPayload[] = Array.isArray(body.legs) ? body.legs : [];
     // Default to 'A' for backward compatibility with older coach page versions
     const teamLetter = body.teamLetter ?? 'A';
 
-    if (!eventId || !Array.isArray(legs)) {
+    if (!eventId || (scratchChange === null && !Array.isArray(body.legs))) {
       return NextResponse.json({ error: 'eventId and legs[] are required' }, { status: 400 });
     }
 
@@ -118,6 +126,33 @@ export async function POST(
     }
 
     const now = new Date();
+
+    if (scratchChange !== null) {
+      if (existing) {
+        await db
+          .update(relayOnlineEntries)
+          .set({ scratchedAt: scratchChange ? now : null, updatedAt: now })
+          .where(eq(relayOnlineEntries.id, existing.id));
+      } else if (scratchChange) {
+        // No lineup yet: a row to carry the scratch. Not a lineup the coach saved.
+        await db.insert(relayOnlineEntries).values({
+          teamAccessId: teamAccess.id,
+          meetSessionId: session.id,
+          eventId,
+          eventName: resolvedEventName,
+          teamLetter,
+          legsJson: '[]',
+          seededByDesktop: true,
+          scratchedAt: now,
+        });
+      }
+      return NextResponse.json({ ok: true, scratchedAt: scratchChange ? now.toISOString() : null });
+    }
+
+    if (existing?.scratchedAt) {
+      return NextResponse.json({ error: RELAY_SCRATCHED_MESSAGE, scratched: true }, { status: 409 });
+    }
+
     // Marked final now, or kept final from before. The desk goes by updatedAt.
     const finalizedAt = finalized || existing?.finalizedAt ? now : undefined;
 

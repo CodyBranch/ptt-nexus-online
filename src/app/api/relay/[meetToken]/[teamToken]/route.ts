@@ -53,6 +53,8 @@ export async function GET(
       legs: Array<{ leg: number; athleteId: string; firstName: string; lastName: string }>;
       finalizedAt: string | null;
       confirmedAt: string | null;
+      /** The coach scratched this team (null: running). */
+      scratchedAt: string | null;
       /** The coach has saved it (false: the desk's pre-filled lineup). */
       coachSaved: boolean;
     }>> = {};
@@ -63,6 +65,7 @@ export async function GET(
         legs: JSON.parse(e.legsJson) as Array<{ leg: number; athleteId: string; firstName: string; lastName: string }>,
         finalizedAt: e.finalizedAt?.toISOString() ?? null,
         confirmedAt: e.confirmedAt?.toISOString() ?? null,
+        scratchedAt: e.scratchedAt?.toISOString() ?? null,
         coachSaved: !e.seededByDesktop,
       };
     }
@@ -91,9 +94,10 @@ export async function GET(
     }
 
     // Parse enteredTeams for the coach page to know which letters to show per event
-    const enteredTeams: Array<{ eventId: string; teamLetter: string }> | null =
+    // `scratched` is the desk's: the team is scratched in the meet itself.
+    const enteredTeams: Array<{ eventId: string; teamLetter: string; scratched?: boolean }> | null =
       teamAccess.enteredTeamsJson
-        ? (JSON.parse(teamAccess.enteredTeamsJson) as Array<{ eventId: string; teamLetter: string }>)
+        ? (JSON.parse(teamAccess.enteredTeamsJson) as Array<{ eventId: string; teamLetter: string; scratched?: boolean }>)
         : null;
 
     return NextResponse.json({

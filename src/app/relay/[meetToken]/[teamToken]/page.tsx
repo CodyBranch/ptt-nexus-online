@@ -39,6 +39,8 @@ interface EventLetterState {
   confirmedAt?: string | null;
   /** The coach has saved it (false: the meet's pre-filled lineup). */
   coachSaved?: boolean;
+  /** The coach scratched this team here (null: running). */
+  scratchedAt?: string | null;
 }
 
 // existingEntries[eventId][teamLetter] = { legs, finalizedAt }
@@ -50,7 +52,8 @@ interface SessionData {
   teamName: string;
   events: RelayEvent[];
   /** Which (eventId, teamLetter) combos this team has. null = legacy (show all events as A-team). */
-  enteredTeams: Array<{ eventId: string; teamLetter: string }> | null;
+  /** `scratched`: the meet itself has scratched the team (only the meet can put it back). */
+  enteredTeams: Array<{ eventId: string; teamLetter: string; scratched?: boolean }> | null;
   roster: Athlete[];
   existingEntries: ExistingEntries;
 }
@@ -66,12 +69,15 @@ interface EntryStatus {
   saved: boolean;
   finalizedAt: string | null;
   confirmedAt?: string | null;
+  scratchedAt?: string | null;
 }
 
 // One display card: an event + a specific team letter
 interface EventLetterKey {
   event: RelayEvent;
   teamLetter: string;
+  /** Scratched by the meet. */
+  meetScratched: boolean;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -739,6 +745,7 @@ function EventSummaryCard({
   teamLetter,
   showLetter,
   status,
+  scratched,
   now,
   onClick,
 }: {
@@ -747,6 +754,8 @@ function EventSummaryCard({
   /** Show the A/B/C-Team badge — true when event appears more than once in the list. */
   showLetter: boolean;
   status: EntryStatus | undefined;
+  /** Scratched: by the coach here, or by the meet. */
+  scratched: boolean;
   now: number;
   onClick: () => void;
 }) {
@@ -759,8 +768,10 @@ function EventSummaryCard({
   const isFinalized = !!status?.finalizedAt || isConfirmed;
   const isSaved = !!status?.saved && !isFinalized;
 
-  const statusLabel = isConfirmed ? 'Checked in' : status?.finalizedAt ? 'Marked final' : isSaved ? 'Saved' : 'Not started';
-  const statusCls = isFinalized
+  const statusLabel = scratched ? 'Scratched' : isConfirmed ? 'Checked in' : status?.finalizedAt ? 'Marked final' : isSaved ? 'Saved' : 'Not started';
+  const statusCls = scratched
+    ? 'text-red-300 bg-red-900/20 border-red-700/30'
+    : isFinalized
     ? 'text-emerald-400 bg-emerald-900/20 border-emerald-700/30'
     : isSaved
     ? 'text-blue-400 bg-blue-900/20 border-blue-700/30'
@@ -784,14 +795,14 @@ function EventSummaryCard({
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${statusCls}`}>
-              {isFinalized && (
+              {isFinalized && !scratched && (
                 <svg className="w-2.5 h-2.5 inline mr-1" fill="currentColor" viewBox="0 0 20 20">
                   <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd"/>
                 </svg>
               )}
               {statusLabel}
             </span>
-            {msLeft !== null && !locked && (
+            {msLeft !== null && !locked && !scratched && (
               <span className={`text-[11px] ${msLeft > 0 && msLeft < 10 * 60_000 ? 'text-amber-400' : 'text-gray-600'}`}>
                 ⏱ {fmtCountdown(msLeft)}
               </span>
@@ -844,7 +855,7 @@ export default function CoachRelayPage() {
         for (const [eventId, byLetter] of Object.entries(data.existingEntries)) {
           for (const [letter, entry] of Object.entries(byLetter)) {
             // The meet's pre-filled lineup is not a save by the coach.
-            statuses[entryKey(eventId, letter)] = { saved: entry.coachSaved !== false, finalizedAt: entry.finalizedAt, confirmedAt: entry.confirmedAt ?? null };
+            statuses[entryKey(eventId, letter)] = { saved: entry.coachSaved !== false, finalizedAt: entry.finalizedAt, confirmedAt: entry.confirmedAt ?? null, scratchedAt: entry.scratchedAt ?? null };
           }
         }
         setEntryStatuses(statuses);
@@ -871,14 +882,15 @@ export default function CoachRelayPage() {
               }
             }
           }
-          return { ...prev, events: data.events, existingEntries };
+          // The meet's own scratches come with the entered teams.
+          return { ...prev, events: data.events, enteredTeams: data.enteredTeams, existingEntries };
         });
         setEntryStatuses(prev => {
           const next = { ...prev };
           for (const [eventId, byLetter] of Object.entries(data.existingEntries)) {
             for (const [letter, entry] of Object.entries(byLetter)) {
               const key = entryKey(eventId, letter);
-              next[key] = { ...(next[key] ?? { saved: entry.coachSaved !== false, finalizedAt: entry.finalizedAt }), confirmedAt: entry.confirmedAt ?? null };
+              next[key] = { ...(next[key] ?? { saved: entry.coachSaved !== false, finalizedAt: entry.finalizedAt }), confirmedAt: entry.confirmedAt ?? null, scratchedAt: entry.scratchedAt ?? null };
             }
           }
           return next;
@@ -894,7 +906,7 @@ export default function CoachRelayPage() {
   // Called by EventCard after each save/finalize
   const handleSaved = useCallback((eventId: string, teamLetter: string, finalizedAt: string | null, legs: LegEntry[]) => {
     const key = entryKey(eventId, teamLetter);
-    setEntryStatuses(prev => ({ ...prev, [key]: { saved: true, finalizedAt, confirmedAt: prev[key]?.confirmedAt ?? null } }));
+    setEntryStatuses(prev => ({ ...prev, [key]: { saved: true, finalizedAt, confirmedAt: prev[key]?.confirmedAt ?? null, scratchedAt: prev[key]?.scratchedAt ?? null } }));
     // Keep session.existingEntries fresh
     setSession(prev => !prev ? null : ({
       ...prev,
@@ -910,6 +922,36 @@ export default function CoachRelayPage() {
       setTimeout(() => setSelectedCard(null), 400);
     }
   }, []);
+
+  // Scratch a relay team, or take the scratch back. The meet pulls it.
+  const [scratchBusy, setScratchBusy] = useState(false);
+  const [scratchError, setScratchError] = useState<string | null>(null);
+  const [scratchAsk, setScratchAsk] = useState(false);
+  const setScratched = useCallback(async (eventId: string, eventName: string, teamLetter: string, scratched: boolean) => {
+    setScratchBusy(true);
+    setScratchError(null);
+    try {
+      const res = await fetch(`/api/relay/${meetToken}/${teamToken}/entries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventId, eventName, teamLetter, scratched }),
+      });
+      const d = await res.json().catch(() => ({})) as { error?: string; locked?: boolean; scratchedAt?: string | null };
+      if (!res.ok) {
+        if (res.status === 423 || d.locked) refreshLocks();
+        throw new Error(d.error ?? `Error ${res.status}`);
+      }
+      const key = entryKey(eventId, teamLetter);
+      const at = scratched ? (d.scratchedAt ?? new Date().toISOString()) : null;
+      setEntryStatuses(prev => ({ ...prev, [key]: { ...(prev[key] ?? { saved: false, finalizedAt: null }), scratchedAt: at } }));
+      setScratchAsk(false);
+    } catch (err) {
+      setScratchError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setScratchBusy(false);
+    }
+  }, [meetToken, teamToken, refreshLocks]);
+  useEffect(() => { setScratchAsk(false); setScratchError(null); }, [selectedCard]);
 
   // ── Loading / error states ──
 
@@ -943,21 +985,25 @@ export default function CoachRelayPage() {
     if (session.enteredTeams) {
       // Multi-team shape: one card per (eventId, teamLetter) in enteredTeams order
       return session.enteredTeams
-        .map(({ eventId, teamLetter }) => {
+        .map(({ eventId, teamLetter, scratched }) => {
           const event = eventMap.get(eventId);
           if (!event) return null;
-          return { event, teamLetter };
+          return { event, teamLetter, meetScratched: !!scratched };
         })
         .filter((c): c is EventLetterKey => c !== null);
     } else {
       // Legacy: one card per event, all as A-team
-      return session.events.map(event => ({ event, teamLetter: 'A' }));
+      return session.events.map(event => ({ event, teamLetter: 'A', meetScratched: false }));
     }
   })();
 
   const selectedCard_ = selectedCard
     ? cards.find(c => c.event.id === selectedCard.eventId && c.teamLetter === selectedCard.teamLetter)
     : null;
+
+  const selectedStatus_ = selectedCard_ ? entryStatuses[entryKey(selectedCard_.event.id, selectedCard_.teamLetter)] : undefined;
+  // Started, or checked in by the clerk: a scratch (or its undo) is the meet's to make.
+  const selectedLocked_ = !!selectedCard_ && (!!selectedCard_.event.locked || !!selectedStatus_?.confirmedAt);
 
   // Events that appear more than once need the A/B/C badge to disambiguate
   const multiTeamEventIds = new Set(
@@ -1011,8 +1057,39 @@ export default function CoachRelayPage() {
 
       {/* ── Content ── */}
       <div className="max-w-lg mx-auto px-4 py-5">
-        {selectedCard_ ? (
+        {selectedCard_ && (selectedCard_.meetScratched || selectedStatus_?.scratchedAt) ? (
+          /* Scratched: no lineup to edit */
+          <div className="rounded-xl border border-red-700/40 overflow-hidden">
+            <div className="px-4 py-3 bg-red-900/20 border-b border-red-700/30">
+              <p className="text-sm font-semibold text-red-300">Scratched</p>
+            </div>
+            <div className="px-4 py-4 bg-gray-900 space-y-3">
+              {selectedCard_.meetScratched ? (
+                <p className="text-sm text-gray-300">The meet has scratched this relay team. Contact the meet director to put it back.</p>
+              ) : (
+                <>
+                  <p className="text-sm text-gray-300">You scratched this relay team. The meet has been told it is not running.</p>
+                  {selectedLocked_ ? (
+                    <p className="text-xs text-red-300">🔒 {selectedCard_.event.locked ? 'This event has started' : 'This team was checked in'}, so the scratch can no longer be undone here. Contact the meet director.</p>
+                  ) : (
+                    <button
+                      onClick={() => setScratched(selectedCard_.event.id, selectedCard_.event.name, selectedCard_.teamLetter, false)}
+                      disabled={scratchBusy}
+                      className="w-full py-2.5 rounded-lg text-sm font-semibold bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-100 transition-colors"
+                    >
+                      {scratchBusy ? 'Saving…' : 'Undo scratch'}
+                    </button>
+                  )}
+                </>
+              )}
+              {scratchError && (
+                <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{scratchError}</p>
+              )}
+            </div>
+          </div>
+        ) : selectedCard_ ? (
           /* Event editor */
+          <>
           <EventCard
             key={entryKey(selectedCard_.event.id, selectedCard_.teamLetter)}
             event={selectedCard_.event}
@@ -1034,14 +1111,51 @@ export default function CoachRelayPage() {
             }
             onLocked={refreshLocks}
           />
+          {/* Scratch the whole team */}
+          {!selectedLocked_ && (
+            <div className="mt-4 rounded-xl border border-gray-800 px-4 py-3">
+              {scratchAsk ? (
+                <div className="space-y-2">
+                  <p className="text-sm text-gray-300">
+                    Scratch {session.teamName}{multiTeamEventIds.has(selectedCard_.event.id) ? ` ${selectedCard_.teamLetter}` : ''} from the {selectedCard_.event.name}? The meet is told the team is not running.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setScratched(selectedCard_.event.id, selectedCard_.event.name, selectedCard_.teamLetter, true)}
+                      disabled={scratchBusy}
+                      className="flex-1 py-2.5 rounded-lg text-sm font-semibold bg-red-700 hover:bg-red-600 disabled:opacity-40 text-white transition-colors"
+                    >
+                      {scratchBusy ? 'Scratching…' : 'Scratch team'}
+                    </button>
+                    <button
+                      onClick={() => { setScratchAsk(false); setScratchError(null); }}
+                      disabled={scratchBusy}
+                      className="flex-1 py-2.5 rounded-lg text-sm font-semibold bg-gray-800 hover:bg-gray-700 text-gray-200 transition-colors"
+                    >
+                      Keep running
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button onClick={() => setScratchAsk(true)} className="text-sm text-red-300 hover:text-red-200">
+                  Not running this relay? Scratch this team
+                </button>
+              )}
+              {scratchError && (
+                <p className="mt-2 text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{scratchError}</p>
+              )}
+            </div>
+          )}
+          </>
         ) : (
           /* Event list */
           <div className="space-y-3">
             {cards.length === 0 ? (
               <p className="text-center text-sm text-gray-500 py-16">No relay entries found.</p>
             ) : (
-              cards.map(({ event, teamLetter }) => (
+              cards.map(({ event, teamLetter, meetScratched }) => (
                 <EventSummaryCard
+                  scratched={meetScratched || !!entryStatuses[entryKey(event.id, teamLetter)]?.scratchedAt}
                   key={entryKey(event.id, teamLetter)}
                   event={event}
                   teamLetter={teamLetter}

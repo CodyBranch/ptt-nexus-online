@@ -43,3 +43,4 @@ export function relayEventLock(
 
 export const RELAY_LOCKED_MESSAGE = 'This event has started, so the lineup is locked. Contact the meet director to make a change.';
 export const RELAY_CONFIRMED_MESSAGE = 'This lineup was confirmed at check-in, so it is locked. Contact the meet director to make a change.';
+export const RELAY_SCRATCHED_MESSAGE = 'This relay team is scratched. Undo the scratch to change its lineup.';

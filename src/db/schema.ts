@@ -511,6 +511,8 @@ export const relayOnlineEntries = pgTable('relay_online_entries', {
   // lineup is then the desk's, and coaches can no longer change it. Cleared
   // if the check-in is undone. See src/lib/relay-lock.ts.
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  /** The coach scratched this relay team on the portal (null: running). The desk pulls it. */
+  scratchedAt: timestamp('scratched_at', { withTimezone: true }),
 
   // True when this entry was seeded by a Nexus publish/update and the coach
   // has NOT yet made any changes. Set to false the moment the coach saves.

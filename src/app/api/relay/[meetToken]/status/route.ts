@@ -56,6 +56,7 @@ export async function GET(
         updatedAt: relayOnlineEntries.updatedAt,
         finalizedAt: relayOnlineEntries.finalizedAt,
         confirmedAt: relayOnlineEntries.confirmedAt,
+        scratchedAt: relayOnlineEntries.scratchedAt,
         seededByDesktop: relayOnlineEntries.seededByDesktop,
       })
       .from(relayOnlineEntries)
@@ -73,6 +74,7 @@ export async function GET(
         finalizedAt: string | null;
         coachSaved: boolean;
         confirmedAt: string | null;
+        scratchedAt: string | null;
       }>;
     }>();
 
@@ -94,6 +96,8 @@ export async function GET(
         // The coach has saved this lineup (not the desk's pre-filled copy).
         coachSaved: !entry.seededByDesktop,
         confirmedAt: entry.confirmedAt?.toISOString() ?? null,
+        // The coach scratched this team (null: running).
+        scratchedAt: entry.scratchedAt?.toISOString() ?? null,
       });
     }
 
