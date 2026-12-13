@@ -442,6 +442,7 @@ export async function pullUstfcccaNow(again = false): Promise<import('@/lib/reco
   const { pullUstfcccaRecords } = await import('@/lib/records/ustfccca-pull');
   const outcome = await pullUstfcccaRecords('manual', { changedBy: session.email ?? 'admin', budgetMs: 50_000, force: again });
   revalidatePath('/records');
+  revalidatePath('/record-sources');
   return outcome;
 }
 

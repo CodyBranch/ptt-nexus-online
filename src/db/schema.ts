@@ -124,12 +124,70 @@ export const eventDefinitions = pgTable('event_definitions', {
   eventCode: text('event_code').notNull(),
   genderNeutralName: text('gender_neutral_name'),
 
+  // Desk library (supabase/migrations/desk_library.sql): what a desk needs to
+  // offer the event at a meet, beside what a record needs.
+  hytekEvent: text('hytek_event'),
+  hytekStroke: text('hytek_stroke'),
+  /** False = withdrawn: desks stop offering it; records filed under it stay. */
+  isActive: boolean('is_active').notNull().default(true),
+
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 }, (table) => [
   index('idx_event_defs_code').on(table.eventCode),
   index('idx_event_defs_type').on(table.eventType),
   index('idx_event_defs_venue').on(table.venueFilter),
 ]);
+
+// ═══════════════════════════════════════════════════════════
+// Desk library: stock split sets
+// supabase/migrations/desk_library.sql
+// ═══════════════════════════════════════════════════════════
+
+/**
+ * A stock split set: where the splits fall for one event on one kind of track.
+ * Desks pull these (GET /api/desk-library) and list them beside the sets made
+ * on the desk. `config` is the desk's SplitConfig, kept whole: the desk is the
+ * one that reads it, and FinishLynx identifies each split by its countdown in
+ * splitLaps, so nothing here rewrites it.
+ */
+export const splitSets = pgTable('split_sets', {
+  /** `${eventId}:${profile}` for the sets seeded from the desk's rules; a uuid for the rest. */
+  id: text('id').primaryKey(),
+  eventId: text('event_id').notNull().references(() => eventDefinitions.id),
+  /** outdoor400 | outdoorTracking | indoor200 | indoor300 | indoorTracking */
+  profile: text('profile').notNull(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  venueType: text('venue_type').notNull(), // 'indoor' | 'outdoor' | 'both'
+  isTracking: boolean('is_tracking').notNull().default(false),
+  config: jsonb('config').$type<SplitSetConfig>().notNull(),
+  /** Goes up by one on every change to the splits, so a desk can say "newer". */
+  version: integer('version').notNull().default(1),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+}, (table) => [
+  index('idx_split_sets_event').on(table.eventId),
+  index('idx_split_sets_profile').on(table.profile),
+]);
+
+/** The desk's SplitConfig (ptt-nexus-manager src/shared/types/event-catalog.ts). */
+export interface SplitSetConfig {
+  splitCount: number;
+  splitList: string[];
+  splitSets: Record<string, number[]>;
+  splitLaps: number[];
+  lapDistances: number[];
+  graphicsTriggerNames: string[];
+  graphicsTriggers: number[];
+  graphicsSplits: number[];
+  firstLap: number;
+  trackDistance: number;
+  totalLaps: number;
+  splitDistances?: number[];
+  rules?: Record<string, unknown>;
+}
 
 // ═══════════════════════════════════════════════════════════
 // Venues, courses, meet series

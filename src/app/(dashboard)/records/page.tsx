@@ -1,14 +1,10 @@
 import { getRecordSets } from './actions';
 import RecordSetsList from './RecordSetsList';
-import UstfcccaPull from './UstfcccaPull';
-import { recentRecordPulls } from '@/lib/records/ustfccca-pull';
 
 export const dynamic = 'force-dynamic';
-// "Pull now" runs here as a server action: up to 50 s of pulling (ustfccca-pull.ts).
-export const maxDuration = 60;
 
 export default async function RecordsPage() {
-  const [recordSets, pulls] = await Promise.all([getRecordSets(), recentRecordPulls(5)]);
+  const recordSets = await getRecordSets();
 
   return (
     <div>
@@ -21,8 +17,9 @@ export default async function RecordsPage() {
           + New Record Set
         </a>
       </div>
-
-      <UstfcccaPull pulls={JSON.parse(JSON.stringify(pulls))} />
+      <p className="text-sm text-gray-500 -mt-3 mb-5">
+        The collegiate sets are kept up to date from USTFCCCA: see <a href="/record-sources" className="text-blue-400 hover:text-blue-300">Record sources</a>.
+      </p>
 
       <RecordSetsList recordSets={recordSets} />
     </div>
