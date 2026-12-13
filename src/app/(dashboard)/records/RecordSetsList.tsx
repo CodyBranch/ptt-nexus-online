@@ -45,6 +45,9 @@ function scopeColor(scope: string) {
   }
 }
 
+/** The sections of the list, in this order; a scope not named here follows them. */
+const SECTION_ORDER: string[] = ['meet', 'facility', 'school', 'conference', 'state', 'national', 'collegiate', 'world', 'custom'];
+
 export default function RecordSetsList({ recordSets }: { recordSets: RecordSetView[] }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -70,9 +73,14 @@ export default function RecordSetsList({ recordSets }: { recordSets: RecordSetVi
 
   return (
     <div>
-      {/* Card grid */}
+      {/* Card grid, in sections by kind of record */}
+      {SECTION_ORDER.filter((scope) => recordSets.some((r) => r.scope === scope)).concat([...new Set(recordSets.map((r) => r.scope))].filter((x) => !SECTION_ORDER.includes(x))).map((scope) => (
+      <div key={scope} className="mb-8">
+      <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">
+        {scopeLabel(scope)} <span className="text-gray-600 font-normal">{recordSets.filter((r) => r.scope === scope).length}</span>
+      </h2>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {recordSets.map((rs) => (
+        {recordSets.filter((r) => r.scope === scope).map((rs) => (
           <div
             key={rs.id}
             onClick={() => router.push(`/records/${rs.id}`)}
@@ -123,6 +131,8 @@ export default function RecordSetsList({ recordSets }: { recordSets: RecordSetVi
           </div>
         ))}
       </div>
+      </div>
+      ))}
 
       {/* Delete confirmation */}
       {deleteId && (

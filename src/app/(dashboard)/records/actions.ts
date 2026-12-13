@@ -10,6 +10,9 @@ import {
   validateFields, findByKey, writeRecord, logChange, loadSnapshot, deleteRecordLogged, revertHistory,
   type RecordFields, type RecordSnapshot,
 } from '@/lib/record-changes';
+import { runRecordImport, type RecordImportOutcome } from '@/lib/records/import-apply';
+import { organizations } from '@/db/schema';
+import { ilike } from 'drizzle-orm';
 
 // ═══════════════════════════════════════════════════════════
 // Record Sets
@@ -438,4 +441,33 @@ export async function pullUstfcccaNow(): Promise<import('@/lib/records/ustfccca-
   const outcome = await pullUstfcccaRecords('manual', { changedBy: session.email ?? 'admin', budgetMs: 50_000 });
   revalidatePath('/records');
   return outcome;
+}
+
+// ═══════════════════════════════════════════════════════════
+// Importing a record book from a file
+// ═══════════════════════════════════════════════════════════
+
+/**
+ * A record book typed up as a file, into a set. `apply` false: only what it
+ * would do (the preview). `replace`: where the file's mark disagrees with the
+ * record there, the file is the record.
+ */
+export async function importRecordFile(recordSetId: string, text: string, opts: { apply: boolean; replace: boolean }): Promise<RecordImportOutcome> {
+  const session = await requireAdmin();
+  const outcome = await runRecordImport(recordSetId, text, opts, session.email);
+  if (opts.apply) { revalidatePath(`/records/${recordSetId}`); revalidatePath('/records'); }
+  return outcome;
+}
+
+/** Schools to link a set to (the record set form's school picker). */
+export async function searchRecordOrganizations(q: string): Promise<Array<{ id: string; name: string; state: string | null; kind: string | null }>> {
+  await requireAdmin();
+  const term = q.trim();
+  if (term.length < 2) return [];
+  const rows = await db.select({ id: organizations.id, name: organizations.name, state: organizations.state, kind: organizations.organizationType })
+    .from(organizations)
+    .where(and(eq(organizations.isActive, true), or(ilike(organizations.name, `%${term}%`), ilike(organizations.shortName, `%${term}%`), ilike(organizations.abbreviation, `%${term}%`))))
+    .orderBy(organizations.name)
+    .limit(25);
+  return rows;
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import ImportRecords from './ImportRecords';
 import { useState, useTransition, useMemo, useRef, useEffect } from 'react';
 import { createRecord, deleteRecord, revertRecordChange, type HistoryEntry } from '../actions';
 import { RECORD_LEVELS } from '@/types';
@@ -208,6 +209,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
   const [showAddForm, setShowAddForm] = useState(false);
   const [genderFilter, setGenderFilter] = useState<string>('');
 
+  const [showImport, setShowImport] = useState(false);
   // Add record form state
   const [eventCode, setEventCode] = useState('');
   const [gender, setGender] = useState('M');
@@ -458,13 +460,23 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
             <option value="F">Women</option>
           </select>
         </div>
-        <button
-          onClick={() => setShowAddForm(!showAddForm)}
-          className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors"
-        >
-          {showAddForm ? 'Cancel' : '+ Add Record'}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowImport(!showImport)}
+            className="px-3 py-1.5 text-sm bg-gray-700 hover:bg-gray-600 text-white rounded-lg transition-colors"
+          >
+            {showImport ? 'Close import' : 'Import from a file'}
+          </button>
+          <button
+            onClick={() => setShowAddForm(!showAddForm)}
+            className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors"
+          >
+            {showAddForm ? 'Cancel' : '+ Add Record'}
+          </button>
+        </div>
       </div>
+
+      {showImport && <ImportRecords recordSetId={recordSetId} onClose={() => setShowImport(false)} />}
 
       {/* Add record form */}
       {showAddForm && (
