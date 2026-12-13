@@ -52,11 +52,11 @@ export default function UstfcccaPull({ pulls }: { pulls: Pull[] }) {
   const last = pulls[0];
   const lastOk = pulls.find((p) => p.status === 'ok');
 
-  const pull = () => {
+  const pull = (again = false) => {
     setError(null);
     start(async () => {
       try {
-        await pullUstfcccaNow();
+        await pullUstfcccaNow(again);
         router.refresh();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -90,9 +90,13 @@ export default function UstfcccaPull({ pulls }: { pulls: Pull[] }) {
             ))}
           </ul>
           <div className="flex items-center gap-3">
-            <button onClick={pull} disabled={pending}
+            <button onClick={() => pull()} disabled={pending}
               className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded">
               {pending ? 'Pulling…' : 'Pull now'}
+            </button>
+            <button onClick={() => pull(true)} disabled={pending} title="Apply every list again, changed or not"
+              className="px-3 py-1.5 border border-gray-300 hover:bg-gray-50 disabled:opacity-40 rounded">
+              Pull all again
             </button>
             {error && <span className="text-red-600">{error}</span>}
           </div>

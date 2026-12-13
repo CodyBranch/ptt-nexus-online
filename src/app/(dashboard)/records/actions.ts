@@ -433,12 +433,14 @@ export async function getEventDefinitions(params?: {
  * Pull the USTFCCCA records lists now, as the daily cron does: a list that
  * has not changed since it was last applied is left alone, and a pull that
  * runs out of time leaves the rest for the next press. Each list is its own
- * transaction; one failing does not stop the others.
+ * transaction; one failing does not stop the others. `again`: every list is
+ * applied whether it has changed or not (after an event is added to the
+ * catalog, the records a list already had for it come in).
  */
-export async function pullUstfcccaNow(): Promise<import('@/lib/records/ustfccca-pull').RecordPullOutcome> {
+export async function pullUstfcccaNow(again = false): Promise<import('@/lib/records/ustfccca-pull').RecordPullOutcome> {
   const session = await requireAdmin();
   const { pullUstfcccaRecords } = await import('@/lib/records/ustfccca-pull');
-  const outcome = await pullUstfcccaRecords('manual', { changedBy: session.email ?? 'admin', budgetMs: 50_000 });
+  const outcome = await pullUstfcccaRecords('manual', { changedBy: session.email ?? 'admin', budgetMs: 50_000, force: again });
   revalidatePath('/records');
   return outcome;
 }
