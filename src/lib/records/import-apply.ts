@@ -6,7 +6,7 @@
  */
 import { db } from '@/db/client';
 import { records, recordSets, eventDefinitions } from '@/db/schema';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, like, or } from 'drizzle-orm';
 import { validateFields, findByKey, writeRecord, logChange, loadSnapshot, deleteRecordLogged, fieldsOf, type RecordFields } from '@/lib/record-changes';
 import { parseRecordsFile, planImport, type FileProblem, type Holder } from './import-file';
 
@@ -29,10 +29,13 @@ export interface RecordImportOutcome {
  */
 export async function runRecordImport(recordSetId: string, text: string, opts: { apply: boolean; replace: boolean }, changedBy: string): Promise<RecordImportOutcome> {
   // A cross country set's records are keyed by course, level and XC event (XC-5000);
-  // this file has none of those, and an XC desk would skip what it made.
-  const [set] = await db.select({ season: recordSets.season }).from(recordSets).where(eq(recordSets.id, recordSetId)).limit(1);
+  // this file has none of those, and an XC desk would skip what it made. A set
+  // is cross country when it already holds such a record.
+  const [set] = await db.select({ id: recordSets.id }).from(recordSets).where(eq(recordSets.id, recordSetId)).limit(1);
   if (!set) throw new Error('Record set not found');
-  if (set.season === 'cross_country') throw new Error('The file import is for track and field sets. Add a cross country set\'s records one at a time, with their course and level.');
+  const [xc] = await db.select({ id: records.id }).from(records)
+    .where(and(eq(records.recordSetId, recordSetId), or(isNotNull(records.courseId), like(records.eventCode, 'XC-%')))).limit(1);
+  if (xc) throw new Error('This set holds cross country records. The file import is for track and field sets; add cross country records one at a time, with their course and level.');
   const codes = new Set((await db.select({ code: eventDefinitions.id }).from(eventDefinitions)).map((e) => e.code));
   const { rows, problems } = parseRecordsFile(text, codes);
   const outcome = await db.transaction(async (tx) => {
