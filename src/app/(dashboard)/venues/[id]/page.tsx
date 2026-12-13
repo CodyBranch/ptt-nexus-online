@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
-import { getVenue } from '../actions';
+import { getVenue, getVenueExtras } from '../actions';
+import VenueFacts from './VenueFacts';
 import NewSeriesForm from './NewSeriesForm';
 import { RECORD_LEVELS } from '@/types';
 
@@ -20,17 +21,13 @@ export default async function VenuePage({ params }: PageProps) {
   const detail = await getVenue(id);
   if (!detail) notFound();
   const { venue, courses, meetSeries, recordSets } = detail;
+  const extras = await getVenueExtras(id);
+  // A track with no course leads with its records; a cross country venue with its courses.
+  const trackFirst = courses.length === 0;
   const courseName = new Map(courses.map((c) => [c.id, c.name]));
   const levelLabel = (l: string | null) => RECORD_LEVELS.find((x) => x.value === l)?.label ?? 'Any level';
 
-  return (
-    <div className="space-y-8">
-      <div>
-        <a href="/venues" className="text-xs text-gray-500 hover:text-gray-300">← Venues</a>
-        <h1 className="text-2xl font-bold mt-1">{venue.name}</h1>
-        <p className="text-sm text-gray-500">{[venue.city, venue.state].filter(Boolean).join(', ')}</p>
-      </div>
-
+  const coursesSection = (
       <section>
         <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wider mb-1">Courses</h2>
         <p className="text-xs text-gray-500 mb-3">
@@ -74,7 +71,8 @@ export default async function VenuePage({ params }: PageProps) {
           </table>
         </div>
       </section>
-
+  );
+  const seriesSection = (
       <section>
         <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wider mb-1">Meet series</h2>
         <p className="text-xs text-gray-500 mb-3">
@@ -96,12 +94,13 @@ export default async function VenuePage({ params }: PageProps) {
           )}
         </div>
       </section>
-
+  );
+  const recordSetsSection = (
       <section>
         <div className="flex items-end justify-between mb-3">
           <div>
             <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wider mb-1">Record sets</h2>
-            <p className="text-xs text-gray-500">The venue&apos;s own sets, and those of its meet series.</p>
+            <p className="text-xs text-gray-500">The venue&apos;s own sets (facility records), and those of its meet series (meet records).</p>
           </div>
           <a href="/records/new" className="px-3 py-1.5 text-sm bg-gray-700 hover:bg-gray-600 text-white rounded-lg">+ New record set</a>
         </div>
@@ -122,6 +121,17 @@ export default async function VenuePage({ params }: PageProps) {
           )}
         </div>
       </section>
+  );
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <a href="/venues" className="text-xs text-gray-500 hover:text-gray-300">← Venues</a>
+        <VenueFacts id={venue.id} name={venue.name} city={venue.city ?? null} state={venue.state ?? null}
+          setting={extras.setting} notes={extras.notes} organizationName={extras.organizationName} hasCourses={courses.length > 0} />
+      </div>
+
+      {trackFirst ? <>{recordSetsSection}{seriesSection}{coursesSection}</> : <>{coursesSection}{seriesSection}{recordSetsSection}</>}
     </div>
   );
 }

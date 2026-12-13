@@ -14,6 +14,8 @@ export async function getVenues() {
       name: venues.name,
       city: venues.city,
       state: venues.state,
+      setting: venues.setting,
+      organizationName: sql<string | null>`(SELECT name FROM organizations WHERE organizations.id = venues.organization_id)`,
       courseCount: sql<number>`(SELECT count(*) FROM courses WHERE courses.venue_id = venues.id AND courses.is_active IS NOT FALSE)`.mapWith(Number),
       seriesCount: sql<number>`(SELECT count(*) FROM meet_series WHERE meet_series.venue_id = venues.id AND meet_series.is_active IS NOT FALSE)`.mapWith(Number),
       recordSetCount: sql<number>`(SELECT count(*) FROM record_sets WHERE record_sets.is_active IS NOT FALSE AND (record_sets.venue_id = venues.id OR record_sets.meet_series_id IN (SELECT id FROM meet_series WHERE meet_series.venue_id = venues.id)))`.mapWith(Number),
@@ -27,7 +29,12 @@ export async function getVenue(id: string) {
   return venueDetail(id);
 }
 
-export async function createVenue(data: { name: string; city?: string; state?: string }) {
+/** 'indoor' | 'outdoor', or null when it is not said (a cross country park). */
+function cleanSetting(v: string | null | undefined): string | null {
+  return v === 'indoor' || v === 'outdoor' ? v : null;
+}
+
+export async function createVenue(data: { name: string; city?: string; state?: string; setting?: string | null }) {
   await requireAdmin();
   const name = data.name.trim();
   if (!name) throw new Error('The venue needs a name');
@@ -39,12 +46,12 @@ export async function createVenue(data: { name: string; city?: string; state?: s
       state ? sql`upper(coalesce(${venues.state}, '')) = ${state}` : sql`true`))
     .limit(1);
   if (same) throw new Error('A venue with that name is already there');
-  const [row] = await db.insert(venues).values({ name, city: data.city?.trim() || null, state }).returning({ id: venues.id });
+  const [row] = await db.insert(venues).values({ name, city: data.city?.trim() || null, state, setting: cleanSetting(data.setting) }).returning({ id: venues.id });
   revalidatePath('/venues');
   return row;
 }
 
-export async function updateVenue(id: string, data: { name: string; city?: string; state?: string; notes?: string }) {
+export async function updateVenue(id: string, data: { name: string; city?: string; state?: string; notes?: string; setting?: string | null }) {
   await requireAdmin();
   if (!data.name.trim()) throw new Error('The venue needs a name');
   await db.update(venues).set({
@@ -52,6 +59,8 @@ export async function updateVenue(id: string, data: { name: string; city?: strin
     city: data.city?.trim() || null,
     state: data.state?.trim().toUpperCase() || null,
     notes: data.notes?.trim() || null,
+    // Left as it is when the caller does not say.
+    ...(data.setting !== undefined ? { setting: cleanSetting(data.setting) } : {}),
     updatedAt: new Date(),
   }).where(eq(venues.id, id));
   revalidatePath('/venues');
@@ -101,4 +110,13 @@ export async function restoreRatings(logId: string, courseId: string, venueId: s
   revalidatePath(`/venues/${venueId}/courses/${courseId}`);
   revalidatePath(`/venues/${venueId}`);
   return r;
+}
+
+/** What the venue page shows beside the desk's view of a venue (which venueDetail keeps to the API's shape). */
+export async function getVenueExtras(id: string) {
+  const [row] = await db.select({
+    setting: venues.setting, notes: venues.notes,
+    organizationName: sql<string | null>`(SELECT name FROM organizations WHERE organizations.id = venues.organization_id)`,
+  }).from(venues).where(eq(venues.id, id)).limit(1);
+  return row ?? { setting: null, notes: null, organizationName: null };
 }
