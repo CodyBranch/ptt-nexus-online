@@ -1,7 +1,9 @@
 import { notFound } from 'next/navigation';
 import { getRecordSet, getRecords, getEventDefinitions, getRecordSetHistory, getSetCourses, getSetAnchor } from '../actions';
 import RecordSetDetail from './RecordSetDetail';
+import DeleteSetButton from './DeleteSetButton';
 import { RECORD_SCOPES } from '@/types';
+import { appliesToGap, appliesToLabel, appliesToOf } from '@/lib/records/applies-to';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +34,10 @@ export default async function RecordSetPage({ params }: PageProps) {
     getSetAnchor(id),
   ]);
 
+  const who = appliesToOf(recordSet.eligibilityRules);
+  const whoGap = appliesToGap(recordSet.scope, who);
+  const isXc = setCourses.length > 0 || records.some((r) => r.eventCode.startsWith('XC-'));
+
   return (
     <div>
       {/* Header */}
@@ -58,6 +64,12 @@ export default async function RecordSetPage({ params }: PageProps) {
               </>
             )}
           </div>
+          <div className="mt-2 text-sm">
+            <span className="text-gray-500">Can be broken by </span>
+            <span className="text-gray-200">{appliesToLabel(who)}</span>
+            {recordSet.breakPolicy === 'watch' && <span className="text-gray-500"> · desks do not change this set</span>}
+            {whoGap && <div className="text-xs text-amber-400 mt-0.5">{whoGap}. <a href={`/records/${id}/edit`} className="underline">Edit Set</a> to say who can.</div>}
+          </div>
           {recordSet.description && (
             <p className="text-sm text-gray-500 mt-2">{recordSet.description}</p>
           )}
@@ -69,6 +81,7 @@ export default async function RecordSetPage({ params }: PageProps) {
           >
             Edit Set
           </a>
+          <DeleteSetButton id={id} name={recordSet.name} />
         </div>
       </div>
 
@@ -78,6 +91,8 @@ export default async function RecordSetPage({ params }: PageProps) {
         eventDefinitions={eventDefs}
         courses={setCourses.map((c) => ({ ...c, isActive: c.isActive !== false }))}
         history={history}
+        setGender={recordSet.gender}
+        showGaps={!isXc}
       />
     </div>
   );

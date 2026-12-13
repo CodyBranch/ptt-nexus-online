@@ -151,6 +151,10 @@ interface Props {
   /** The venue's courses, when the set belongs to a venue or its series. */
   courses: CourseOption[];
   history: HistoryEntry[];
+  /** 'M' or 'F' when the set is for one only. */
+  setGender?: string | null;
+  /** List the events that have no record (not for cross country sets, whose events are courses). */
+  showGaps?: boolean;
 }
 
 function levelLabel(level: string | null): string {
@@ -195,7 +199,7 @@ function whenLabel(iso: string | null): string {
 // Component
 // ═══════════════════════════════════════════════════════════
 
-export default function RecordSetDetail({ recordSetId, initialRecords, eventDefinitions, courses, history }: Props) {
+export default function RecordSetDetail({ recordSetId, initialRecords, eventDefinitions, courses, history, setGender: onlyGender, showGaps }: Props) {
   const [isPending, startTransition] = useTransition();
   const [revertId, setRevertId] = useState<string | null>(null);
   const [revertError, setRevertError] = useState('');
@@ -207,7 +211,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
   const courseName = useMemo(() => new Map(courses.map((c) => [c.id, c.name])), [courses]);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
-  const [genderFilter, setGenderFilter] = useState<string>('');
+  const [genderFilter, setGenderFilter] = useState<string>(onlyGender === 'M' || onlyGender === 'F' ? onlyGender : '');
 
   const [showImport, setShowImport] = useState(false);
   // Add record form state
@@ -289,9 +293,30 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
     setHighlightedIndex(0);
   }, [filteredEvents.length]);
 
-  const filtered = genderFilter
-    ? initialRecords.filter((r) => r.gender === genderFilter)
-    : initialRecords;
+  // In the order of the event list (the desk's), men before women, a tie's holders together.
+  const eventOrder = useMemo(() => new Map(eventDefinitions.map((e) => [e.id, e.sortOrder])), [eventDefinitions]);
+  const filtered = useMemo(() => (genderFilter ? initialRecords.filter((r) => r.gender === genderFilter) : initialRecords)
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => (eventOrder.get(a.r.eventCode) ?? 1e9) - (eventOrder.get(b.r.eventCode) ?? 1e9)
+      || a.r.eventCode.localeCompare(b.r.eventCode)
+      || (a.r.gender === b.r.gender ? 0 : a.r.gender === 'M' ? -1 : 1)
+      || a.i - b.i)
+    .map((x) => x.r), [initialRecords, genderFilter, eventOrder]);
+
+  /** The stock events with no record in this set, for one sex: what is still to be filled in. */
+  const gapsFor = (g: string): EventDef[] => {
+    const have = new Set(initialRecords.filter((r) => r.gender === g).map((r) => r.eventCode));
+    return eventDefinitions.filter((e) => !e.id.startsWith('XC-') && !have.has(e.id)).sort((a, b) => a.sortOrder - b.sortOrder);
+  };
+  const gapGenders = (onlyGender === 'M' || onlyGender === 'F' ? [onlyGender] : ['M', 'F']).filter((g) => !genderFilter || g === genderFilter);
+  const [showGapList, setShowGapList] = useState(false);
+
+  function startRecordFor(eventDef: EventDef, g: string) {
+    setGender(g);
+    handleSelectEvent(eventDef);
+    setShowAddForm(true);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   function handleSelectEvent(eventDef: EventDef) {
     setEventCode(eventDef.id);
@@ -450,15 +475,16 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
           <span className="text-sm text-gray-500">
             {filtered.length} record{filtered.length !== 1 ? 's' : ''}
           </span>
-          <select
-            value={genderFilter}
-            onChange={(e) => setGenderFilter(e.target.value)}
-            className="px-2 py-1 bg-gray-900 border border-gray-700 rounded text-xs text-gray-300"
-          >
-            <option value="">All Genders</option>
-            <option value="M">Men</option>
-            <option value="F">Women</option>
-          </select>
+          {!(onlyGender === 'M' || onlyGender === 'F') && (
+            <div className="inline-flex rounded-lg border border-gray-700 overflow-hidden" data-testid="gender-tabs">
+              {[['', 'All'], ['M', 'Men'], ['F', 'Women']].map(([g, label]) => (
+                <button key={g} type="button" onClick={() => setGenderFilter(g)}
+                  className={`px-3 py-1 text-xs ${genderFilter === g ? 'bg-blue-600 text-white' : 'bg-gray-900 text-gray-400 hover:text-gray-200'}`}>
+                  {label} <span className="opacity-70">{g ? initialRecords.filter((r) => r.gender === g).length : initialRecords.length}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -703,6 +729,28 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
             </div>
           </div>
         </form>
+      )}
+
+      {showGaps && initialRecords.length > 0 && gapGenders.some((g) => gapsFor(g).length > 0) && (
+        <div className="mb-4 bg-gray-900 border border-gray-800 rounded-xl px-4 py-3" data-testid="record-gaps">
+          <button type="button" onClick={() => setShowGapList(!showGapList)} className="flex items-center gap-2 text-sm text-gray-300 hover:text-white">
+            <span className="text-amber-400">{gapGenders.map((g) => `${g === 'M' ? 'Men' : 'Women'}: ${gapsFor(g).length}`).join(' · ')}</span>
+            <span className="text-gray-500">events with no record</span>
+            <span className="text-xs text-blue-400">{showGapList ? 'Hide' : 'Show'}</span>
+          </button>
+          {showGapList && gapGenders.map((g) => gapsFor(g).length > 0 && (
+            <div key={g} className="mt-3">
+              <div className="text-[11px] uppercase tracking-wider text-gray-500 mb-1.5">{g === 'M' ? 'Men' : 'Women'}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {gapsFor(g).map((e) => (
+                  <button key={e.id} type="button" onClick={() => startRecordFor(e, g)} title="Add this record"
+                    className="px-2 py-0.5 text-xs rounded-full border border-gray-700 text-gray-400 hover:border-blue-500 hover:text-blue-300">{e.shortName || e.name}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+          {showGapList && <p className="text-xs text-gray-600 mt-3">Not every set has every event. Press one to add its record.</p>}
+        </div>
       )}
 
       {/* Records table */}
