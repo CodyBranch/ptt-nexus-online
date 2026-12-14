@@ -18,6 +18,7 @@ export default function ImportRecords({ recordSetId, onClose }: { recordSetId: s
   const router = useRouter();
   const [text, setText] = useState('');
   const [replace, setReplace] = useState(false);
+  const [clearBlank, setClearBlank] = useState(false);
   const [outcome, setOutcome] = useState<RecordImportOutcome | null>(null);
   const [error, setError] = useState('');
   const [isPending, startTransition] = useTransition();
@@ -26,7 +27,7 @@ export default function ImportRecords({ recordSetId, onClose }: { recordSetId: s
     setError('');
     startTransition(async () => {
       try {
-        const r = await importRecordFile(recordSetId, text, { apply, replace });
+        const r = await importRecordFile(recordSetId, text, { apply, replace, clearBlank });
         setOutcome(r);
         if (apply) router.refresh();
       } catch (e) {
@@ -45,7 +46,7 @@ export default function ImportRecords({ recordSetId, onClose }: { recordSetId: s
       <p className="text-xs text-gray-500 mb-3">
         A CSV with a heading row: <code className="text-gray-400">Gender, Event, Athlete, School, Mark, Date, Notes</code> (Meet and Wind too, if you have them).
         Marks as record books print them: 7.43, 1:45.19, 2.33m, 2.33m/7&apos;-7.75&quot;, 6,415 points. A tie is a line for each holder; the same athlete
-        with the same mark on two dates is two lines. Importing the file again updates and adds nothing twice.
+        with the same mark on two dates is two lines. Importing a file again adds nothing twice: it updates the lines already here with the file&apos;s date, school, meet, wind and notes. A date can be just a year (2004).
       </p>
       <div className="flex items-center gap-3 mb-2">
         <input type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" className="text-xs text-gray-400"
@@ -58,6 +59,10 @@ export default function ImportRecords({ recordSetId, onClose }: { recordSetId: s
       <label className="mt-2 flex items-center gap-2 text-xs text-gray-400">
         <input type="checkbox" checked={replace} onChange={(e) => { setReplace(e.target.checked); setOutcome(null); }} className="rounded border-gray-600" />
         The file is the record: where its mark differs from the one here, replace the one here
+      </label>
+      <label className="mt-1 flex items-center gap-2 text-xs text-gray-400">
+        <input type="checkbox" checked={clearBlank} onChange={(e) => { setClearBlank(e.target.checked); setOutcome(null); }} className="rounded border-gray-600" data-testid="import-clear-blank" />
+        A blank cell empties the field: where the file has a column but leaves a cell blank, clear what is here
       </label>
       <div className="flex items-center gap-3 mt-3">
         <button onClick={() => run(false)} disabled={isPending || !text.trim()}

@@ -351,7 +351,8 @@ export const records = pgTable('records', {
   teamName: text('team_name'),
   organizationId: uuid('organization_id').references(() => organizations.id),
   meetName: text('meet_name'),
-  recordDate: date('record_date'),
+  // YYYY-MM-DD, or just YYYY where the record book gives only the year
+  recordDate: text('record_date'),
   location: text('location'),
 
   // Conditions
@@ -424,7 +425,7 @@ export const recordHistory = pgTable('record_history', {
   previousAthleteName: text('previous_athlete_name'),
   previousTeamName: text('previous_team_name'),
   previousMeetName: text('previous_meet_name'),
-  previousRecordDate: date('previous_record_date'),
+  previousRecordDate: text('previous_record_date'),
   previousWind: real('previous_wind'),
 
   // What replaced it

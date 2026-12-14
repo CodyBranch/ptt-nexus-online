@@ -305,6 +305,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
     .sort((a, b) => genderRank(a.r.gender) - genderRank(b.r.gender)
       || compareEvents(eventById.get(a.r.eventCode), eventById.get(b.r.eventCode))
       || a.r.eventCode.localeCompare(b.r.eventCode)
+      || (a.r.holderNo ?? 1) - (b.r.holderNo ?? 1)
       || a.i - b.i)
     .map((x) => x.r), [initialRecords, genderFilter, eventById]);
 
@@ -434,6 +435,11 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
       return;
     }
 
+    if (recordDate.trim() && !/^\d{4}(-\d{2}-\d{2})?$/.test(recordDate.trim())) {
+      setAddError('Write the date as 2024-02-10, or just the year (2004)');
+      return;
+    }
+
     setAddError('');
 
     startTransition(async () => {
@@ -446,7 +452,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
             athleteName: athleteName.trim() || null,
             teamName: teamName.trim() || null,
             meetName: meetName.trim() || null,
-            recordDate: recordDate || null,
+            recordDate: recordDate.trim() || null,
             wind: wind ? parseFloat(wind) : null,
             courseId: courseId || null,
             level: level || null,
@@ -467,7 +473,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
           athleteName: athleteName.trim() || undefined,
           teamName: teamName.trim() || undefined,
           meetName: meetName.trim() || undefined,
-          recordDate: recordDate || undefined,
+          recordDate: recordDate.trim() || undefined,
           wind: wind ? parseFloat(wind) : undefined,
           courseId: courseId || null,
           level: level || null,
@@ -745,8 +751,8 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
             </div>
             <div>
               <label className="block text-xs text-gray-400 mb-1">Date</label>
-              <input type="date" value={recordDate} onChange={(e) => setRecordDate(e.target.value)}
-                className={inputClass} />
+              <input type="text" value={recordDate} onChange={(e) => setRecordDate(e.target.value)}
+                placeholder="2024-02-10, or just 2004" className={inputClass} />
             </div>
           </div>
 

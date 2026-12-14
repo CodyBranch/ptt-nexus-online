@@ -463,7 +463,7 @@ export async function pullUstfcccaNow(again = false): Promise<import('@/lib/reco
  * would do (the preview). `replace`: where the file's mark disagrees with the
  * record there, the file is the record.
  */
-export async function importRecordFile(recordSetId: string, text: string, opts: { apply: boolean; replace: boolean }): Promise<RecordImportOutcome> {
+export async function importRecordFile(recordSetId: string, text: string, opts: { apply: boolean; replace: boolean; clearBlank?: boolean }): Promise<RecordImportOutcome> {
   const session = await requireAdmin();
   const outcome = await runRecordImport(recordSetId, text, opts, session.email);
   if (opts.apply) { revalidatePath(`/records/${recordSetId}`); revalidatePath('/records'); }

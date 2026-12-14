@@ -197,6 +197,28 @@ export function isBetter(lower: boolean, candidate: number, current: number): bo
 
 // ── Writing ─────────────────────────────────────────────────────────────────
 
+/**
+ * A record's date as it is kept: YYYY-MM-DD, or YYYY alone where only the year is known.
+ * Anything else a caller sends (a timestamp, 2/8/2020) is brought to that form; what cannot
+ * be read as a date is dropped, never stored as loose text.
+ */
+export function recordDateOf(v: string | null | undefined): string | null {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s) return null;
+  if (/^\d{4}$/.test(s)) return s;
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+}
+
+/** A whole calendar date, for the columns that are still dates. */
+function fullDate(v: string | null | undefined): string | null {
+  return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+}
+
 function clean(v: string | null | undefined): string | null {
   const t = typeof v === 'string' ? v.trim() : v;
   return t ? t : null;
@@ -240,7 +262,7 @@ export async function writeRecord(tx: Tx, id: string | null, f: RecordFields, pr
     teamName: clean(f.teamName),
     organizationId: f.organizationId || null,
     meetName: clean(f.meetName),
-    recordDate: clean(f.recordDate),
+    recordDate: recordDateOf(f.recordDate),
     location: clean(f.location),
     wind: f.wind ?? null,
     notes: clean(f.notes),
@@ -314,7 +336,7 @@ export async function logChange(
     newMark: after?.mark ?? null,
     newAthleteName: after?.athleteName ?? null,
     brokenAtMeet: kind === 'broken' ? (meta.meetName ?? after?.meetName ?? null) : null,
-    brokenDate: kind === 'broken' ? (meta.meetDate ?? after?.recordDate ?? null) : null,
+    brokenDate: kind === 'broken' ? (fullDate(meta.meetDate) ?? fullDate(after?.recordDate) ?? null) : null,
     source: meta.source,
     syncedFromMeetId: meta.meetId ?? null,
   }).returning({ id: recordHistory.id });

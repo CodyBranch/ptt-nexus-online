@@ -27,7 +27,7 @@ export interface RecordImportOutcome {
  * record there, the file is the record. Every change is in the set's history,
  * so a line can be put back.
  */
-export async function runRecordImport(recordSetId: string, text: string, opts: { apply: boolean; replace: boolean }, changedBy: string): Promise<RecordImportOutcome> {
+export async function runRecordImport(recordSetId: string, text: string, opts: { apply: boolean; replace: boolean; clearBlank?: boolean }, changedBy: string): Promise<RecordImportOutcome> {
   // A cross country set's records are keyed by course, level and XC event (XC-5000);
   // this file has none of those, and an XC desk would skip what it made. A set
   // is cross country when it already holds such a record.
@@ -37,14 +37,15 @@ export async function runRecordImport(recordSetId: string, text: string, opts: {
     .where(and(eq(records.recordSetId, recordSetId), or(isNotNull(records.courseId), like(records.eventCode, 'XC-%')))).limit(1);
   if (xc) throw new Error('This set holds cross country records. The file import is for track and field sets; add cross country records one at a time, with their course and level.');
   const codes = new Set((await db.select({ code: eventDefinitions.id }).from(eventDefinitions)).map((e) => e.code));
-  const { rows, problems } = parseRecordsFile(text, codes);
+  const { rows, problems, columns } = parseRecordsFile(text, codes);
   const outcome = await db.transaction(async (tx) => {
     // A record book's own lines: no course, level or race.
     const there = await tx.select({
       id: records.id, eventCode: records.eventCode, gender: records.gender, holderNo: records.holderNo,
       mark: records.mark, markSortable: records.markSortable, athleteName: records.athleteName, recordDate: records.recordDate,
+      teamName: records.teamName, meetName: records.meetName, wind: records.wind, notes: records.notes,
     }).from(records).where(and(eq(records.recordSetId, recordSetId), isNull(records.courseId), isNull(records.level), isNull(records.divisionKey)));
-    const ops = planImport(there as Holder[], rows, opts.replace);
+    const ops = planImport(there as Holder[], rows, opts.replace, { columns, clearBlank: !!opts.clearBlank });
     const lines: RecordImportLine[] = ops.map((o) => o.kind === 'delete'
       ? { line: 0, kind: o.kind, gender: o.holder.gender, event: o.holder.eventCode, athlete: o.holder.athleteName, mark: o.holder.mark, date: o.holder.recordDate, note: o.note }
       : { line: o.row.line, kind: o.kind, gender: o.row.gender, event: o.row.eventCode, athlete: o.row.athleteName, mark: o.row.mark, date: o.row.recordDate, note: o.kind === 'same' ? 'already there' : o.note });
@@ -68,7 +69,8 @@ export async function runRecordImport(recordSetId: string, text: string, opts: {
         } else {
           const before = await loadSnapshot(tx, o.id);
           if (!before) continue;
-          const fields: RecordFields = { ...fieldsOf(before), ...fromFile };
+          // The mark and holder as the file has them; of the details, only what the plan found different.
+          const fields: RecordFields = { ...fieldsOf(before), mark: r.mark, markSortable: r.markSortable, athleteName: r.athleteName ?? before.athleteName, ...o.changes };
           const bad = await validateFields(tx, fields);
           if (bad) throw new Error(`Line ${r.line}: ${bad}`);
           await logChange(tx, 'edited', before, await writeRecord(tx, o.id, fields, before.revision), meta);
