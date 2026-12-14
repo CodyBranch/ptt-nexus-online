@@ -24,12 +24,12 @@ const STATUS: Record<string, string> = {
 
 function ListLine({ l }: { l: RecordPullList }) {
   const name = `${l.label} ${l.season}`;
-  if (l.status === 'failed') return <li className="text-red-600">{name}: {l.error}</li>;
-  if (l.status === 'later') return <li className="text-amber-600">{name}: not reached this time; the next pull does it</li>;
+  if (l.status === 'failed') return <li className="text-red-400">{name}: {l.error}</li>;
+  if (l.status === 'later') return <li className="text-amber-400">{name}: not reached this time; the next pull does it</li>;
   if (l.status === 'unchanged') return <li className="text-gray-500">{name}: no change</li>;
   return (
     <li>
-      {l.setId ? <a href={`/records/${l.setId}`} className="text-blue-600 hover:underline">{name}</a> : name}
+      {l.setId ? <a href={`/records/${l.setId}`} className="text-blue-400 hover:text-blue-300">{name}</a> : name}
       : {l.created ?? 0} added, {l.updated ?? 0} changed, {l.removed ?? 0} removed
       {l.skipped && l.skipped.length > 0 && (
         <span className="block text-gray-500">
@@ -46,7 +46,7 @@ function ListLine({ l }: { l: RecordPullList }) {
  */
 export default function UstfcccaPull({ pulls }: { pulls: Pull[] }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const last = pulls[0];
@@ -65,16 +65,16 @@ export default function UstfcccaPull({ pulls }: { pulls: Pull[] }) {
   };
 
   return (
-    <div className="mb-6 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
+    <div className="mb-6 bg-gray-900 border border-gray-800 rounded-xl p-4">
       <button onClick={() => setOpen((v) => !v)} className="flex w-full items-center justify-between gap-3 text-left" aria-expanded={open}>
-        <span className="font-semibold">USTFCCCA records lists</span>
-        <span className={`text-sm ${last && last.status !== 'ok' ? 'text-amber-600' : 'text-gray-500'}`}>
+        <span className="font-semibold text-gray-200">USTFCCCA records lists</span>
+        <span className={`text-sm ${last && last.status !== 'ok' ? 'text-amber-400' : 'text-gray-500'}`}>
           {last ? `Last pull ${when(last.finishedAt ?? last.startedAt)}: ${STATUS[last.status] ?? last.status}` : 'Not pulled yet'}
         </span>
       </button>
       {open && (
         <div className="mt-3 space-y-3 text-sm">
-          <p className="text-gray-600 dark:text-gray-400">
+          <p className="text-gray-400">
             Collegiate and division records, indoor and outdoor, pulled from the USTFCCCA every morning into watch-only sets:
             desks check marks against them and never change them. A list that has changed since the last pull updates its set,
             and every change is in the set&apos;s history.
@@ -83,7 +83,7 @@ export default function UstfcccaPull({ pulls }: { pulls: Pull[] }) {
           <ul className="flex flex-wrap gap-x-4 gap-y-1">
             {USTFCCCA_LISTS.map((l) => (
               <li key={l.list}>
-                <a href={ustfcccaListPage(l.list)} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">
+                <a href={ustfcccaListPage(l.list)} target="_blank" rel="noreferrer" className="text-blue-400 hover:text-blue-300">
                   {l.label} {l.season}
                 </a>
               </li>
@@ -91,18 +91,18 @@ export default function UstfcccaPull({ pulls }: { pulls: Pull[] }) {
           </ul>
           <div className="flex items-center gap-3">
             <button onClick={() => pull()} disabled={pending}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded">
+              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-lg">
               {pending ? 'Pulling…' : 'Pull now'}
             </button>
             <button onClick={() => pull(true)} disabled={pending} title="Apply every list again, changed or not"
-              className="px-3 py-1.5 border border-gray-300 hover:bg-gray-50 disabled:opacity-40 rounded">
+              className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white disabled:opacity-40 rounded-lg">
               Pull all again
             </button>
-            {error && <span className="text-red-600">{error}</span>}
+            {error && <span className="text-red-400">{error}</span>}
           </div>
           {last && (
             <div>
-              <p className="font-medium">
+              <p className="font-medium text-gray-300">
                 {last.trigger === 'cron' ? 'Daily pull' : 'Pulled by hand'}, {when(last.startedAt)}
                 {last.error ? ` — ${last.error}` : ''}
               </p>
