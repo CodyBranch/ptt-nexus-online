@@ -59,6 +59,7 @@ export default function PeopleList({ people, canManage, meId }: {
         }`}>{note.text}</div>
       )}
 
+      <div className="bg-gray-900 border border-gray-800 rounded-xl px-4 py-2">
       <table className="w-full text-sm">
         <thead>
           <tr className="text-[10px] uppercase tracking-wider text-gray-500 border-b border-gray-700">
@@ -152,6 +153,7 @@ export default function PeopleList({ people, canManage, meId }: {
           ADMIN_PASSWORD — add yourself here and use that from now on.
         </p>
       )}
+      </div>
 
       {canManage && (
         <div className="mt-5">

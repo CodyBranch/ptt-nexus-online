@@ -129,6 +129,15 @@ export default async function DashboardPage() {
           <a href="/records/new" className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded-lg transition-colors">
             + New Record Set
           </a>
+          <a href="/venues" className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded-lg transition-colors">
+            Venues
+          </a>
+          <a href="/event-types" className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded-lg transition-colors">
+            Event types
+          </a>
+          <a href="/split-sets" className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded-lg transition-colors">
+            Split sets
+          </a>
           <a href="/tags" className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded-lg transition-colors">
             Manage tags
           </a>

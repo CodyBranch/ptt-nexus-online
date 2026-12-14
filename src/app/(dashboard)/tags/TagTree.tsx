@@ -170,6 +170,7 @@ export default function TagTree({ tree }: { tree: TagNode[] }) {
         </div>
       )}
 
+      <div className="bg-gray-900 border border-gray-800 rounded-xl px-4 py-3">
       <div className="flex items-center gap-3 pb-2 border-b border-gray-700 text-[10px] uppercase tracking-wider text-gray-500">
         <span className="w-28 shrink-0">Kind</span>
         <span className="flex-1">Tag</span>
@@ -179,10 +180,10 @@ export default function TagTree({ tree }: { tree: TagNode[] }) {
 
       {tree.length === 0 ? (
         <p className="py-6 text-sm text-gray-500">
-          No tags yet. Run the org_tags migration and they will be built from the
-          levels, divisions and conferences the organisations already carry.
+          No tags yet. Add a level below to start.
         </p>
       ) : tree.map((t) => row(t, 0))}
+      </div>
 
       <div className="mt-4">
         {addingUnder === null && newKind === 'level' ? (

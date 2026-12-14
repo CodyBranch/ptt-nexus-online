@@ -126,7 +126,7 @@ export default function SettingsPage() {
     <div>
       <h1 className="text-2xl font-bold mb-2">Settings</h1>
       <p className="text-sm text-gray-500 mb-8">
-        Manage API keys for PTT Nexus Manager desktop connections.
+        The keys that let a PTT Nexus Manager desk talk to Nexus Online.
       </p>
 
       <div className="max-w-2xl space-y-6">
@@ -138,7 +138,7 @@ export default function SettingsPage() {
             <div>
               <h2 className="text-sm font-semibold text-gray-200">Desktop API Keys</h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                Authorize PTT Nexus Manager to connect for Org Matching and Online Relay Entry.
+                One key per computer. A desk uses it for school matching, records, venues and courses, event types and split sets, rankings and online entry.
               </p>
             </div>
             <button
@@ -310,7 +310,7 @@ export default function SettingsPage() {
           {!loading && (
             <div className="px-6 py-3 bg-gray-800/40 border-t border-gray-800">
               <p className="text-[11px] text-gray-600">
-                Paste the key into <span className="text-gray-500">PTT Nexus Manager → Integrations → Cloud → API Key</span>. Keys never expire — revoke if a device is lost or decommissioned.
+                Paste the key into <span className="text-gray-500">PTT Nexus Manager → Settings → Cloud</span>. Keys never expire — revoke if a device is lost or decommissioned.
               </p>
             </div>
           )}
@@ -321,12 +321,8 @@ export default function SettingsPage() {
           <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wider mb-4">Environment</h2>
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-gray-500">Supabase connection</span>
+              <span className="text-gray-500">Database</span>
               <span className="font-medium text-green-400">Configured</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-gray-500">Organizations in DB</span>
-              <span className="font-medium text-gray-400">—</span>
             </div>
           </div>
         </div>
