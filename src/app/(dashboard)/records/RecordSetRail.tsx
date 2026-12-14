@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { RECORD_SCOPES } from '@/types';
 import { appliesToGap, appliesToOf } from '@/lib/records/applies-to';
@@ -30,8 +31,8 @@ export default function RecordSetRail({ sets }: { sets: RailSet[] }) {
     <aside className="w-72 shrink-0 sticky top-6 self-start max-h-[calc(100vh-3rem)] flex flex-col bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
       <div className="p-3 border-b border-gray-800">
         <div className="flex items-center justify-between mb-2">
-          <a href="/records" className="text-sm font-semibold text-gray-200 hover:text-white">Record sets <span className="text-gray-600 font-normal">{sets.length}</span></a>
-          <a href="/records/new" className="px-2 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded-md">+ New</a>
+          <Link href="/records" prefetch={false} className="text-sm font-semibold text-gray-200 hover:text-white">Record sets <span className="text-gray-600 font-normal">{sets.length}</span></Link>
+          <Link href="/records/new" prefetch={false} className="px-2 py-1 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded-md">+ New</Link>
         </div>
         <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a set"
           className="w-full px-2.5 py-1.5 bg-gray-800 border border-gray-700 rounded-md text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-blue-500" />
@@ -46,7 +47,7 @@ export default function RecordSetRail({ sets }: { sets: RailSet[] }) {
               const open = s.id === openId;
               const gap = appliesToGap(s.scope, appliesToOf(s.eligibilityRules));
               return (
-                <a key={s.id} href={`/records/${s.id}`} title={gap ?? undefined}
+                <Link key={s.id} href={`/records/${s.id}`} prefetch={false} title={gap ?? undefined}
                   className={`flex items-start gap-2 px-3 py-1.5 border-l-2 ${open ? 'border-blue-500 bg-blue-500/10' : 'border-transparent hover:bg-gray-800/60'}`}>
                   <span className="mt-0.5 w-9 shrink-0 text-[10px] font-mono text-gray-400 text-center bg-gray-800 border border-gray-700 rounded px-1 py-0.5 truncate">{s.abbreviation}</span>
                   <span className="min-w-0 flex-1">
@@ -57,7 +58,7 @@ export default function RecordSetRail({ sets }: { sets: RailSet[] }) {
                       {gap && <span className="text-amber-400"> · open to anyone</span>}
                     </span>
                   </span>
-                </a>
+                </Link>
               );
             })}
           </div>

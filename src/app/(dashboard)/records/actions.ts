@@ -5,6 +5,7 @@ import { db } from '@/db/client';
 import { recordSets, records, recordHistory, eventDefinitions, venues, courses, meetSeries } from '@/db/schema';
 import { eq, or, sql, and, SQL, desc } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
+import { cache } from 'react';
 import { requireAdmin } from '@/lib/admin-auth';
 import {
   validateFields, findByKey, writeRecord, logChange, loadSnapshot, deleteRecordLogged, revertHistory,
@@ -68,13 +69,18 @@ export async function getRecordSets(params?: {
   return rows;
 }
 
-export async function getRecordSet(id: string) {
+/** One read of a set per request: the page, its courses and its anchor all ask for it. */
+const loadRecordSet = cache(async (id: string) => {
   const rows = await db
     .select()
     .from(recordSets)
     .where(eq(recordSets.id, id))
     .limit(1);
   return rows[0] ?? null;
+});
+
+export async function getRecordSet(id: string) {
+  return loadRecordSet(id);
 }
 
 export async function createRecordSet(data: {
@@ -416,6 +422,7 @@ export async function getEventDefinitions(params?: {
       category: eventDefinitions.category,
       venueFilter: eventDefinitions.venueFilter,
       sortOrder: eventDefinitions.sortOrder,
+      distance: eventDefinitions.distance,
       isWindAffected: eventDefinitions.isWindAffected,
       lowerIsBetter: eventDefinitions.lowerIsBetter,
       markFormat: eventDefinitions.markFormat,

@@ -1,7 +1,8 @@
 'use client';
 
 import ImportRecords from './ImportRecords';
-import { useState, useTransition, useMemo, useRef, useEffect } from 'react';
+import { Fragment, useState, useTransition, useMemo, useRef, useEffect } from 'react';
+import { compareEvents, eventGroup, genderRank } from '@/lib/records/event-order';
 import { createRecord, deleteRecord, revertRecordChange, type HistoryEntry } from '../actions';
 import { RECORD_LEVELS } from '@/types';
 
@@ -139,6 +140,7 @@ interface EventDef {
   category: string;
   venueFilter: string;
   sortOrder: number;
+  distance?: number | null;
   isWindAffected: boolean | null;
   lowerIsBetter: boolean | null;
   markFormat: string | null;
@@ -293,22 +295,23 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
     setHighlightedIndex(0);
   }, [filteredEvents.length]);
 
-  // In the order of the event list (the desk's), men before women, a tie's holders together.
-  const eventOrder = useMemo(() => new Map(eventDefinitions.map((e) => [e.id, e.sortOrder])), [eventDefinitions]);
+  // The way a meet's events are numbered on the desk: women then men, and inside each
+  // races short to long, hurdles, relays, jumps, throws, combined (lib/records/event-order).
+  const eventById = useMemo(() => new Map(eventDefinitions.map((e) => [e.id, e])), [eventDefinitions]);
   const filtered = useMemo(() => (genderFilter ? initialRecords.filter((r) => r.gender === genderFilter) : initialRecords)
     .map((r, i) => ({ r, i }))
-    .sort((a, b) => (eventOrder.get(a.r.eventCode) ?? 1e9) - (eventOrder.get(b.r.eventCode) ?? 1e9)
+    .sort((a, b) => genderRank(a.r.gender) - genderRank(b.r.gender)
+      || compareEvents(eventById.get(a.r.eventCode), eventById.get(b.r.eventCode))
       || a.r.eventCode.localeCompare(b.r.eventCode)
-      || (a.r.gender === b.r.gender ? 0 : a.r.gender === 'M' ? -1 : 1)
       || a.i - b.i)
-    .map((x) => x.r), [initialRecords, genderFilter, eventOrder]);
+    .map((x) => x.r), [initialRecords, genderFilter, eventById]);
 
   /** The stock events with no record in this set, for one sex: what is still to be filled in. */
   const gapsFor = (g: string): EventDef[] => {
     const have = new Set(initialRecords.filter((r) => r.gender === g).map((r) => r.eventCode));
-    return eventDefinitions.filter((e) => !e.id.startsWith('XC-') && !have.has(e.id)).sort((a, b) => a.sortOrder - b.sortOrder);
+    return eventDefinitions.filter((e) => !e.id.startsWith('XC-') && !have.has(e.id)).sort(compareEvents);
   };
-  const gapGenders = (onlyGender === 'M' || onlyGender === 'F' ? [onlyGender] : ['M', 'F']).filter((g) => !genderFilter || g === genderFilter);
+  const gapGenders = (onlyGender === 'M' || onlyGender === 'F' ? [onlyGender] : ['F', 'M']).filter((g) => !genderFilter || g === genderFilter);
   const [showGapList, setShowGapList] = useState(false);
 
   function startRecordFor(eventDef: EventDef, g: string) {
@@ -477,7 +480,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
           </span>
           {!(onlyGender === 'M' || onlyGender === 'F') && (
             <div className="inline-flex rounded-lg border border-gray-700 overflow-hidden" data-testid="gender-tabs">
-              {[['', 'All'], ['M', 'Men'], ['F', 'Women']].map(([g, label]) => (
+              {[['', 'All'], ['F', 'Women'], ['M', 'Men']].map(([g, label]) => (
                 <button key={g} type="button" onClick={() => setGenderFilter(g)}
                   className={`px-3 py-1 text-xs ${genderFilter === g ? 'bg-blue-600 text-white' : 'bg-gray-900 text-gray-400 hover:text-gray-200'}`}>
                   {label} <span className="opacity-70">{g ? initialRecords.filter((r) => r.gender === g).length : initialRecords.length}</span>
@@ -777,8 +780,22 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
                 </td>
               </tr>
             ) : (
-              filtered.map((record) => (
-                <tr key={record.id} className="border-b border-gray-800/50 hover:bg-gray-800/30">
+              filtered.map((record, idx) => {
+                const prev = idx > 0 ? filtered[idx - 1] : null;
+                const group = eventGroup(eventById.get(record.eventCode));
+                const newGender = !prev || prev.gender !== record.gender;
+                const newGroup = newGender || eventGroup(eventById.get(prev!.eventCode)) !== group;
+                return (
+                <Fragment key={record.id}>
+                {newGroup && (
+                  <tr className="bg-gray-800/40 border-b border-gray-800" data-testid="record-block">
+                    <td colSpan={9} className="px-4 py-1.5 text-[11px] uppercase tracking-wider">
+                      <span className="text-gray-300 font-semibold">{record.gender === 'F' ? 'Women' : record.gender === 'M' ? 'Men' : 'Mixed'}</span>
+                      <span className="text-gray-500"> · {group}</span>
+                    </td>
+                  </tr>
+                )}
+                <tr className="border-b border-gray-800/50 hover:bg-gray-800/30">
                   <td className="px-4 py-3">
                     <div>
                       <span className="font-mono text-sm font-medium text-gray-200">
@@ -846,7 +863,9 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
                     </button>
                   </td>
                 </tr>
-              ))
+                </Fragment>
+                );
+              })
             )}
           </tbody>
         </table>
