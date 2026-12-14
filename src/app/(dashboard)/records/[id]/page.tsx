@@ -16,25 +16,55 @@ function scopeLabel(scope: string) {
   return RECORD_SCOPES.find((s) => s.value === scope)?.label ?? scope;
 }
 
+/** Says which read failed, so the page can name it. */
+async function named<T>(label: string, read: Promise<T>): Promise<T> {
+  try { return await read; } catch (e) { throw new Error(`${label}: ${e instanceof Error ? e.message : String(e)}`); }
+}
+
+/**
+ * Everything the page shows. A read that fails comes back as a message the page prints,
+ * instead of the blank "Application error" screen, which says nothing about what went wrong.
+ */
+async function loadPage(id: string) {
+  try {
+    const recordSet = await named('the set', getRecordSet(id));
+    if (!recordSet) return { kind: 'missing' as const };
+    // One guard round the rest: if the connection has died the reads are tried once more
+    // on a fresh one instead of leaving the page waiting.
+    const [records, eventDefs, history, setCourses, anchor] = await readWithRetry("the set's records", () => Promise.all([
+      named('its records', getRecords(id)),
+      named('the event list', getEventDefinitions(recordSet.season ? { venueFilter: recordSet.season } : undefined)),
+      named('its history', getRecordSetHistory(id)),
+      named('its courses', getSetCourses(id)),
+      named('its venue', getSetAnchor(id)),
+    ]));
+    return { kind: 'ok' as const, recordSet, records, eventDefs, history, setCourses, anchor };
+  } catch (e) {
+    console.error('[records] set page', id, e);
+    return { kind: 'failed' as const, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+function LoadFailed({ id, message }: { id: string; message: string }) {
+  return (
+    <div className="bg-gray-900 border border-red-900 rounded-xl p-5 max-w-2xl" data-testid="set-load-failed">
+      <h1 className="text-lg font-semibold mb-1">This record set did not load</h1>
+      <p className="text-sm text-gray-400 mb-3">Nothing was changed. Try again; if it keeps happening, send this line to whoever looks after Nexus Online.</p>
+      <pre className="text-xs text-red-300 whitespace-pre-wrap break-words bg-gray-950 border border-gray-800 rounded-lg p-3 mb-4">{message}</pre>
+      <a href={`/records/${id}`} className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-500 text-white rounded-lg">Try again</a>
+    </div>
+  );
+}
+
 export default async function RecordSetPage({ params }: PageProps) {
   const { id } = await params;
-  const recordSet = await getRecordSet(id);
-
-  if (!recordSet) {
+  const loaded = await loadPage(id);
+  if (loaded.kind === 'failed') return <LoadFailed id={id} message={loaded.error} />;
+  if (loaded.kind === 'missing') {
     notFound();
   }
+  const { recordSet, records, eventDefs, history, setCourses, anchor } = loaded;
 
-  // Everything else the page shows, together. One guard round the lot: if the connection has
-  // died the reads are tried once more on a fresh one instead of leaving the page waiting.
-  const [records, eventDefs, history, setCourses, anchor] = await readWithRetry("the set's records", () => Promise.all([
-    getRecords(id),
-    getEventDefinitions(
-      recordSet.season ? { venueFilter: recordSet.season } : undefined
-    ),
-    getRecordSetHistory(id),
-    getSetCourses(id),
-    getSetAnchor(id),
-  ]));
 
   const who = appliesToOf(recordSet.eligibilityRules);
   const whoGap = appliesToGap(recordSet.scope, who);
