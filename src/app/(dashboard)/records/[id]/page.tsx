@@ -3,6 +3,7 @@ import { getRecordSet, getRecords, getEventDefinitions, getRecordSetHistory, get
 import RecordSetDetail from './RecordSetDetail';
 import DeleteSetButton from './DeleteSetButton';
 import { RECORD_SCOPES } from '@/types';
+import { readWithRetry } from '@/db/client';
 import { appliesToGap, appliesToLabel, appliesToOf } from '@/lib/records/applies-to';
 
 export const dynamic = 'force-dynamic';
@@ -23,8 +24,9 @@ export default async function RecordSetPage({ params }: PageProps) {
     notFound();
   }
 
-  // Fetch records and event definitions in parallel
-  const [records, eventDefs, history, setCourses, anchor] = await Promise.all([
+  // Everything else the page shows, together. One guard round the lot: if the connection has
+  // died the reads are tried once more on a fresh one instead of leaving the page waiting.
+  const [records, eventDefs, history, setCourses, anchor] = await readWithRetry("the set's records", () => Promise.all([
     getRecords(id),
     getEventDefinitions(
       recordSet.season ? { venueFilter: recordSet.season } : undefined
@@ -32,7 +34,7 @@ export default async function RecordSetPage({ params }: PageProps) {
     getRecordSetHistory(id),
     getSetCourses(id),
     getSetAnchor(id),
-  ]);
+  ]));
 
   const who = appliesToOf(recordSet.eligibilityRules);
   const whoGap = appliesToGap(recordSet.scope, who);

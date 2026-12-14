@@ -1,7 +1,7 @@
 'use server';
 
 import { isRecordBreakPolicy } from '@/types';
-import { db } from '@/db/client';
+import { db, readWithRetry } from '@/db/client';
 import { recordSets, records, recordHistory, eventDefinitions, venues, courses, meetSeries } from '@/db/schema';
 import { eq, or, sql, and, SQL, desc } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
@@ -71,11 +71,12 @@ export async function getRecordSets(params?: {
 
 /** One read of a set per request: the page, its courses and its anchor all ask for it. */
 const loadRecordSet = cache(async (id: string) => {
-  const rows = await db
+  // A read that may not hang the page (see readWithRetry): a dead connection costs seconds, not the page.
+  const rows = await readWithRetry('the record set', () => db
     .select()
     .from(recordSets)
     .where(eq(recordSets.id, id))
-    .limit(1);
+    .limit(1));
   return rows[0] ?? null;
 });
 
