@@ -281,7 +281,7 @@ export const recordSets = pgTable('record_sets', {
   description: text('description'),
 
   // Scope
-  scope: text('scope').notNull(), // 'world', 'national', 'collegiate', 'state', 'conference', 'facility', 'meet', 'school', 'custom'
+  scope: text('scope').notNull(), // 'world', 'area', 'national', 'collegiate', 'state', 'conference', 'facility', 'meet', 'school', 'custom'
 
   // Filters
   gender: text('gender'), // 'M', 'F', null (both)

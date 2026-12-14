@@ -3,9 +3,13 @@
  * so (record_sets.eligibility_rules). The same shapes the meet desks read and
  * write: a school is `organization_id` (with the school's name as `label`), a
  * college division `college_division`, any college `is_collegiate`, plus a
- * nationality and an age group, which combine (a national U20 record).
+ * nationality and an age group, which combine (a national U20 record). An
+ * area record (African, NACAC...) is `area`: only athletes of that World
+ * Athletics area's member federations (wa-areas.ts).
  * Rules this does not manage are kept as they are.
  */
+import { waArea } from './wa-areas';
+
 export const COLLEGE_DIVISIONS: Array<{ value: string; label: string }> = [
   { value: 'ncaa_d1', label: 'NCAA Division I' },
   { value: 'ncaa_d2', label: 'NCAA Division II' },
@@ -25,9 +29,13 @@ export type SetFor =
   | { kind: 'division'; division: string }
   | { kind: 'high_school' };
 
-export interface AppliesTo { for: SetFor; nationality: string | null; ageGroup: string | null }
+export interface AppliesTo {
+  for: SetFor; nationality: string | null; ageGroup: string | null;
+  /** A World Athletics area (wa-areas.ts key): only athletes of its member federations. */
+  area?: string | null;
+}
 
-const MANAGED = new Set(['any', 'organization_id', 'is_collegiate', 'college_division', 'is_high_school', 'nationality', 'age_group']);
+const MANAGED = new Set(['any', 'organization_id', 'is_collegiate', 'college_division', 'is_high_school', 'nationality', 'age_group', 'area']);
 
 export function parseRules(rules: unknown): SetRule[] {
   let r: unknown = rules;
@@ -45,7 +53,7 @@ export function appliesToOf(rules: unknown): AppliesTo {
   else if (text(div)) f = { kind: 'division', division: text(div)! };
   else if (get('is_collegiate')) f = { kind: 'college' };
   else if (get('is_high_school')) f = { kind: 'high_school' };
-  return { for: f, nationality: text(get('nationality'))?.toUpperCase() ?? null, ageGroup: text(get('age_group'))?.toUpperCase() ?? null };
+  return { for: f, nationality: text(get('nationality'))?.toUpperCase() ?? null, ageGroup: text(get('age_group'))?.toUpperCase() ?? null, area: waArea(text(get('area')))?.key ?? null };
 }
 
 export function rulesFor(a: AppliesTo, keep?: unknown): SetRule[] {
@@ -56,6 +64,7 @@ export function rulesFor(a: AppliesTo, keep?: unknown): SetRule[] {
   else if (f.kind === 'division') out.push({ type: 'college_division', value: f.division });
   else if (f.kind === 'high_school') out.push({ type: 'is_high_school', value: true });
   if (a.nationality && a.nationality.trim()) out.push({ type: 'nationality', value: a.nationality.trim().toUpperCase() });
+  if (waArea(a.area)) out.push({ type: 'area', value: waArea(a.area)!.key });
   if (a.ageGroup && a.ageGroup.trim()) out.push({ type: 'age_group', value: a.ageGroup.trim().toUpperCase().replace(/\s+/g, '') });
   return out.concat(parseRules(keep).filter((r) => !MANAGED.has(r.type)));
 }
@@ -68,7 +77,8 @@ export function appliesToLabel(a: AppliesTo): string {
     : f.kind === 'division' ? `${COLLEGE_DIVISIONS.find((d) => d.value === f.division)?.label ?? f.division} schools`
     : f.kind === 'high_school' ? 'High school athletes'
     : 'Anyone';
-  const extra = [a.nationality ? `nationality ${a.nationality}` : null, a.ageGroup ? a.ageGroup : null].filter(Boolean).join(', ');
+  const area = waArea(a.area);
+  const extra = [a.nationality ? `nationality ${a.nationality}` : null, area ? `the ${area.label} area` : null, a.ageGroup ? a.ageGroup : null].filter(Boolean).join(', ');
   return extra ? (f.kind === 'anyone' ? `Anyone of ${extra}` : `${who}, ${extra}`) : who;
 }
 
@@ -77,5 +87,6 @@ export function appliesToGap(scope: string, a: AppliesTo): string | null {
   if (scope === 'school' && a.for.kind !== 'school') return 'Not linked to a school: any athlete can break these records';
   if (scope === 'collegiate' && a.for.kind !== 'college' && a.for.kind !== 'division') return 'Not held to college teams: any athlete can break these records';
   if (scope === 'national' && !a.nationality && a.for.kind !== 'high_school') return 'No nationality set: an athlete of any country can break these records';
+  if (scope === 'area' && !a.area) return 'No area set: an athlete of any country can break these records';
   return null;
 }

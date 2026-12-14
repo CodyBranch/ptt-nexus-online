@@ -3,6 +3,8 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { createRecordSet, updateRecordSet, searchRecordOrganizations } from './actions';
+import { WA_AREAS } from '@/lib/records/wa-areas';
+import NationalitySelect from './NationalitySelect';
 import { COLLEGE_DIVISIONS, appliesToGap, appliesToLabel, appliesToOf, rulesFor, type AppliesTo } from '@/lib/records/applies-to';
 import { RECORD_SCOPES } from '@/types';
 import type { RecordCondition } from '@/types';
@@ -243,11 +245,11 @@ export default function RecordSetForm({ recordSet, anchors }: Props) {
         <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wider mb-2">Can be broken by</h2>
         <p className="text-xs text-gray-500 mb-4">
           Whose records these are. A meet desk only lets an athlete who fits break one: a school&apos;s by its own athletes,
-          a division&apos;s by teams matched to a school in it, a national record by that nationality, an age group by birth date.
+          a division&apos;s by teams matched to a school in it, a national record by that nationality, an area record by the countries of that area, an age group by birth date.
         </p>
         {!advanced && (
           <>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
               <div>
                 <label className={labelClass}>For</label>
                 <select value={forValue} onChange={(e) => setFor(e.target.value)} className={inputClass}>
@@ -259,12 +261,18 @@ export default function RecordSetForm({ recordSet, anchors }: Props) {
                 </select>
               </div>
               <div>
-                <label className={labelClass}>Nationality (USA, JAM…)</label>
-                <input type="text" value={who.nationality ?? ''} maxLength={3} placeholder="Any"
-                  onChange={(e) => setWho({ ...who, nationality: e.target.value.toUpperCase() || null })} className={`${inputClass} uppercase`} />
+                <label className={labelClass}>Nationality</label>
+                <NationalitySelect value={who.nationality} onChange={(c) => setWho({ ...who, nationality: c })} className={inputClass} />
               </div>
               <div>
-                <label className={labelClass}>Age group (U18, U20, M35…)</label>
+                <label className={labelClass}>Area (African, NACAC…)</label>
+                <select value={who.area ?? ''} onChange={(e) => setWho({ ...who, area: e.target.value || null })} className={inputClass} data-testid="set-area">
+                  <option value="">Any</option>
+                  {WA_AREAS.map((a) => <option key={a.key} value={a.key}>{a.label} ({a.members.length} federations)</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={labelClass}>Age group (U20, M35…)</label>
                 <input type="text" value={who.ageGroup ?? ''} maxLength={4} placeholder="Any"
                   onChange={(e) => setWho({ ...who, ageGroup: e.target.value.toUpperCase() || null })} className={`${inputClass} uppercase`} />
               </div>

@@ -12,7 +12,7 @@ export interface RailSet {
 }
 
 /** The sections of the list, in this order (the desk's); a scope not named here follows them. */
-const SECTION_ORDER: string[] = ['meet', 'facility', 'school', 'conference', 'state', 'national', 'collegiate', 'world', 'custom'];
+const SECTION_ORDER: string[] = ['meet', 'facility', 'school', 'conference', 'state', 'national', 'collegiate', 'area', 'world', 'custom'];
 const scopeLabel = (scope: string) => RECORD_SCOPES.find((s) => s.value === scope)?.label ?? scope;
 
 /** Every record set, in sections by kind, with a search. The set that is open is marked. */

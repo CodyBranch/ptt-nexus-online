@@ -37,6 +37,7 @@ export const NCAA_DIVISIONS: { value: NcaaDivision; label: string }[] = [
 
 export type RecordScope =
   | 'world'
+  | 'area'
   | 'national'
   | 'collegiate'
   | 'state'
@@ -80,6 +81,7 @@ export function isRecordLevel(v: unknown): v is RecordLevel {
 
 export const RECORD_SCOPES: { value: RecordScope; label: string }[] = [
   { value: 'world', label: 'World' },
+  { value: 'area', label: 'Area' },
   { value: 'national', label: 'National' },
   { value: 'collegiate', label: 'Collegiate' },
   { value: 'state', label: 'State' },

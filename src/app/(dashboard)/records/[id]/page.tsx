@@ -5,6 +5,7 @@ import DeleteSetButton from './DeleteSetButton';
 import { RECORD_SCOPES } from '@/types';
 import { readWithRetry } from '@/db/client';
 import { appliesToGap, appliesToLabel, appliesToOf } from '@/lib/records/applies-to';
+import { Flag } from '../NationalitySelect';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,7 +111,7 @@ export default async function RecordSetPage({ params }: PageProps) {
           </div>
           <div className="mt-2 text-sm">
             <span className="text-gray-500">Can be broken by </span>
-            <span className="text-gray-200">{appliesToLabel(who)}</span>
+            <span className="text-gray-200 inline-flex items-center gap-1.5"><Flag code={who.nationality} />{appliesToLabel(who)}</span>
             {recordSet.breakPolicy === 'watch' && <span className="text-gray-500"> · desks do not change this set</span>}
             {whoGap && <div className="text-xs text-amber-400 mt-0.5">{whoGap}. <a href={`/records/${id}/edit`} className="underline">Edit Set</a> to say who can.</div>}
           </div>
