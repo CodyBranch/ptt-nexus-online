@@ -395,7 +395,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
     setTeamName(r.teamName ?? '');
     setMeetName(r.meetName ?? '');
     setRecordDate(r.recordDate ?? '');
-    setWind(r.wind != null ? String(r.wind) : '');
+    setWind(r.wind != null ? Number(r.wind).toFixed(1) : '');
     setCourseId(r.courseId ?? '');
     setLevel(r.level ?? '');
     setDivisionKey(r.divisionKey ?? '');
@@ -926,7 +926,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
                   <td className="px-4 py-3 text-sm text-gray-400">{record.meetName || '-'}</td>
                   <td className="px-4 py-3 text-xs text-gray-500">{record.recordDate || '-'}</td>
                   <td className="px-4 py-3 text-xs text-gray-500">
-                    {record.wind !== null ? `${record.wind > 0 ? '+' : ''}${record.wind}` : '-'}
+                    {record.wind !== null ? `${Number(record.wind) > 0 ? '+' : ''}${Number(record.wind).toFixed(1)}` : '-'}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <button
