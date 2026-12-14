@@ -3,7 +3,7 @@
 import ImportRecords from './ImportRecords';
 import { Fragment, useState, useTransition, useMemo, useRef, useEffect } from 'react';
 import { compareEvents, eventGroup, genderRank } from '@/lib/records/event-order';
-import { createRecord, deleteRecord, revertRecordChange, type HistoryEntry } from '../actions';
+import { createRecord, updateRecord, deleteRecord, revertRecordChange, type HistoryEntry } from '../actions';
 import { RECORD_LEVELS } from '@/types';
 
 // ═══════════════════════════════════════════════════════════
@@ -213,6 +213,8 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
   const courseName = useMemo(() => new Map(courses.map((c) => [c.id, c.name])), [courses]);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
+  /** The record the form is changing; null when it is adding one. */
+  const [editId, setEditId] = useState<string | null>(null);
   const [genderFilter, setGenderFilter] = useState<string>(onlyGender === 'M' || onlyGender === 'F' ? onlyGender : '');
 
   const [showImport, setShowImport] = useState(false);
@@ -361,6 +363,50 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
     }
   }
 
+  function clearForm() {
+    setEditId(null);
+    setEventCode('');
+    setEventSearch('');
+    setMark('');
+    setMarkSortable('');
+    setAthleteName('');
+    setTeamName('');
+    setMeetName('');
+    setRecordDate('');
+    setWind('');
+    setCourseId('');
+    setLevel('');
+    setDivisionKey('');
+    setEventSpec('');
+    setHandTimed(false);
+    setAddError('');
+  }
+
+  /** Opens the form on a record that is already there. Its event and gender stay as they are. */
+  function startEdit(r: (typeof initialRecords)[number]) {
+    setEditId(r.id);
+    setEventCode(r.eventCode);
+    setEventSearch('');
+    setShowEventDropdown(false);
+    setGender(r.gender);
+    setMark(r.mark);
+    setMarkSortable(r.markSortable != null ? String(r.markSortable) : '');
+    setAthleteName(r.athleteName ?? '');
+    setTeamName(r.teamName ?? '');
+    setMeetName(r.meetName ?? '');
+    setRecordDate(r.recordDate ?? '');
+    setWind(r.wind != null ? String(r.wind) : '');
+    setCourseId(r.courseId ?? '');
+    setLevel(r.level ?? '');
+    setDivisionKey(r.divisionKey ?? '');
+    setEventSpec(r.eventSpec ?? '');
+    setHandTimed(r.autoTimed === false);
+    setAddError('');
+    setShowImport(false);
+    setShowAddForm(true);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function handleDelete(id: string) {
     startTransition(async () => {
       await deleteRecord(id);
@@ -375,8 +421,11 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
       return;
     }
 
-    // Auto-compute if markSortable is empty
-    const sortableValue = markSortable.trim()
+    // A record whose mark was not touched keeps the value it is ranked by.
+    const original = editId ? initialRecords.find((r) => r.id === editId) : undefined;
+    const sortableValue = original && original.mark === mark.trim() && original.markSortable != null
+      ? Number(original.markSortable)
+      : markSortable.trim()
       ? parseFloat(markSortable)
       : parseMarkToSortable(mark, selectedEventDef?.markFormat ?? 'time');
 
@@ -389,6 +438,26 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
 
     startTransition(async () => {
       try {
+        if (editId) {
+          // Event and gender are what the record is; to move it, delete it and add it again.
+          await updateRecord(editId, {
+            mark: mark.trim(),
+            markSortable: sortableValue,
+            athleteName: athleteName.trim() || null,
+            teamName: teamName.trim() || null,
+            meetName: meetName.trim() || null,
+            recordDate: recordDate || null,
+            wind: wind ? parseFloat(wind) : null,
+            courseId: courseId || null,
+            level: level || null,
+            divisionKey: divisionKey.trim() || null,
+            eventSpec: eventSpec.trim() || null,
+            autoTimed: !handTimed,
+          });
+          clearForm();
+          setShowAddForm(false);
+          return;
+        }
         await createRecord({
           recordSetId,
           eventCode: eventCode.trim(),
@@ -423,7 +492,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
         setHandTimed(false);
         setShowAddForm(false);
       } catch (err) {
-        setAddError(err instanceof Error ? err.message : 'Failed to add record');
+        setAddError(err instanceof Error ? err.message : editId ? 'Could not save the change' : 'Failed to add record');
       }
     });
   }
@@ -497,7 +566,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
             {showImport ? 'Close import' : 'Import from a file'}
           </button>
           <button
-            onClick={() => setShowAddForm(!showAddForm)}
+            onClick={() => { if (showAddForm) clearForm(); setShowAddForm(!showAddForm); }}
             className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors"
           >
             {showAddForm ? 'Cancel' : '+ Add Record'}
@@ -509,7 +578,12 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
 
       {/* Add record form */}
       {showAddForm && (
-        <form onSubmit={handleAddRecord} className="bg-gray-900 border border-gray-800 rounded-xl p-5 mb-4">
+        <form onSubmit={handleAddRecord} className="bg-gray-900 border border-gray-800 rounded-xl p-5 mb-4" data-testid="record-form">
+          {editId && (
+            <p className="text-sm text-gray-300 mb-3">
+              Changing a record. <span className="text-gray-500">Its event and gender stay as they are; the change is kept in History and can be reverted.</span>
+            </p>
+          )}
           {addError && (
             <div className="px-3 py-2 mb-3 bg-red-500/10 border border-red-500/20 rounded text-sm text-red-400">
               {addError}
@@ -525,7 +599,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
                     <span className="font-medium text-gray-200">
                       {selectedEventDef?.shortName ?? eventCode}
                     </span>
-                    <button
+                    {!editId && <button
                       type="button"
                       onClick={() => {
                         setEventCode('');
@@ -538,7 +612,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
                       className="text-gray-500 hover:text-gray-300 ml-2"
                     >
                       &times;
-                    </button>
+                    </button>}
                   </div>
                 </div>
               ) : (
@@ -609,7 +683,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
             {/* Gender */}
             <div>
               <label className="block text-xs text-gray-400 mb-1">Gender *</label>
-              <select value={gender} onChange={(e) => setGender(e.target.value)} className={inputClass}>
+              <select value={gender} onChange={(e) => setGender(e.target.value)} className={inputClass} disabled={!!editId}>
                 <option value="M">Men</option>
                 <option value="F">Women</option>
               </select>
@@ -727,7 +801,7 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
                 disabled={isPending}
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg transition-colors disabled:opacity-50"
               >
-                {isPending ? 'Adding...' : 'Add Record'}
+                {editId ? (isPending ? 'Saving...' : 'Save changes') : (isPending ? 'Adding...' : 'Add Record')}
               </button>
             </div>
           </div>
@@ -854,7 +928,13 @@ export default function RecordSetDetail({ recordSetId, initialRecords, eventDefi
                   <td className="px-4 py-3 text-xs text-gray-500">
                     {record.wind !== null ? `${record.wind > 0 ? '+' : ''}${record.wind}` : '-'}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <button
+                      onClick={() => startEdit(record)}
+                      className="text-xs text-blue-400 hover:text-blue-300 mr-3"
+                    >
+                      Edit
+                    </button>
                     <button
                       onClick={() => setDeleteId(record.id)}
                       className="text-xs text-red-400 hover:text-red-300"

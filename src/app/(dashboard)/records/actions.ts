@@ -246,13 +246,13 @@ export async function updateRecord(
   data: Partial<{
     mark: string;
     markSortable: number;
-    athleteName: string;
-    teamName: string;
+    athleteName: string | null;
+    teamName: string | null;
     organizationId: string;
-    meetName: string;
-    recordDate: string;
+    meetName: string | null;
+    recordDate: string | null;
     location: string;
-    wind: number;
+    wind: number | null;
     notes: string;
     source: string;
     courseId: string | null;
