@@ -26,22 +26,34 @@ async function named<T>(label: string, read: Promise<T>): Promise<T> {
  * instead of the blank "Application error" screen, which says nothing about what went wrong.
  */
 async function loadPage(id: string) {
+  // What has answered and what is being waited on, so a failure can say where it stopped.
+  const answered: string[] = [];
+  let waitingOn = 'the set';
+  const step = async <T,>(label: string, read: () => Promise<T>): Promise<T> => {
+    waitingOn = label;
+    const a = Date.now();
+    const r = await named(label, read());
+    answered.push(`${label} ${Date.now() - a} ms`);
+    return r;
+  };
   try {
-    const recordSet = await named('the set', getRecordSet(id));
+    const recordSet = await step('the set', () => getRecordSet(id));
     if (!recordSet) return { kind: 'missing' as const };
-    // One guard round the rest: if the connection has died the reads are tried once more
-    // on a fresh one instead of leaving the page waiting.
-    const [records, eventDefs, history, setCourses, anchor] = await readWithRetry("the set's records", () => Promise.all([
-      named('its records', getRecords(id)),
-      named('the event list', getEventDefinitions(recordSet.season ? { venueFilter: recordSet.season } : undefined)),
-      named('its history', getRecordSetHistory(id)),
-      named('its courses', getSetCourses(id)),
-      named('its venue', getSetAnchor(id)),
-    ]));
+    // One at a time, the way the desk routes read (which do not hang), and one guard round the
+    // lot: if the connection has died they are tried once more on a fresh one.
+    const [records, eventDefs, history, setCourses, anchor] = await readWithRetry("the set's records", async () => {
+      const records = await step('its records', () => getRecords(id));
+      const eventDefs = await step('the event list', () => getEventDefinitions(recordSet.season ? { venueFilter: recordSet.season } : undefined));
+      const history = await step('its history', () => getRecordSetHistory(id));
+      const setCourses = await step('its courses', () => getSetCourses(id));
+      const anchor = await step('its venue', () => getSetAnchor(id));
+      return [records, eventDefs, history, setCourses, anchor] as const;
+    });
     return { kind: 'ok' as const, recordSet, records, eventDefs, history, setCourses, anchor };
   } catch (e) {
     console.error('[records] set page', id, e);
-    return { kind: 'failed' as const, error: e instanceof Error ? e.message : String(e) };
+    const where = `answered: ${answered.join(', ') || 'nothing'}; was waiting on: ${waitingOn}`;
+    return { kind: 'failed' as const, error: `${e instanceof Error ? e.message : String(e)}\n${where}` };
   }
 }
 
